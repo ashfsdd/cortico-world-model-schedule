@@ -23,7 +23,8 @@
   },
   "scripts": {
     "test": "node --import file:///C:/Users/Administrator/Coopanion/resources/app/node_modules/tsx/dist/loader.mjs test/smoke.test.ts",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm run prepublish-check && npm test",
+    "prepublish-check": "python scripts/prepublish_check.py"
   },
   "author": "然哥",
   "repository": {
