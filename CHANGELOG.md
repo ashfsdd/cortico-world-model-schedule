@@ -2,6 +2,17 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.4] - 2026-11-28
+
+### 修复
+- `npm test` 原本指向本机绝对路径（`file:///C:/Users/.../tsx/loader.mjs`），换台机器跑不了；改为标准 `tsx` 依赖
+- 补 `devDependencies`（tsx / typescript / @types/node / cortico），`npm install` 后即可测试
+- `tsc --noEmit` 首次跑通报错：`msgline()` 缺 info/error 类型、`maxHeight` 类型、`format: 'textarea'` 扩展字段
+- 描述改为通用表述，不再绑定具体时段
+
+### 变更
+- `prepublishOnly` 增加 `typecheck`
+
 ## [0.1.3] - 2026-11-26
 
 ### 新增

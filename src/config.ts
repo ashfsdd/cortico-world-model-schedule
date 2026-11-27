@@ -88,7 +88,8 @@ export function modelScheduleConfigGroup(language: 'zh' | 'en' = 'zh'): ConfigGr
         'worlds.model-schedule.enabled': { type: 'boolean', title: t.enabled.t, 'x-hot': true },
         'worlds.model-schedule.checkSec': { type: 'integer', title: t.checkSec.t, description: t.checkSec.d, minimum: 10, maximum: 600 },
         'worlds.model-schedule.catchUpOnStart': { type: 'boolean', title: t.catchUp.t, description: t.catchUp.d },
-        'worlds.model-schedule.rulesJson': { type: 'string', title: t.rules.t, description: t.rules.d, format: 'textarea' },
+        // format: 'textarea' 是面板扩展字段，上游 ConfigProperty 类型未声明，这里断言掉
+      'worlds.model-schedule.rulesJson': { type: 'string', title: t.rules.t, description: t.rules.d, format: 'textarea' } as any,
       },
     },
   };

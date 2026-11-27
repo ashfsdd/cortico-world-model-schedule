@@ -10,6 +10,9 @@
  */
 import type { WebUiClientBundle, WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
 
+/** msgline() 运行时带 info/error，上游类型只声明成 HTMLDivElement */
+type MsgLine = HTMLDivElement & { info: (s: string) => void; error: (s: string) => void };
+
 type RuleRow = { at: string; provider: string; window: number; mode: string };
 
 type Overview = {
@@ -193,7 +196,7 @@ function mountRules(ctx: WebUiPanelContext): void {
   }
 
   const status = el('div', 'display:flex;gap:16px;flex-wrap:wrap;font-size:13px;opacity:.88;margin:2px 0 8px;');
-  const msg = ui.msgline();
+  const msg = ui.msgline() as MsgLine;
   sheet.body.append(status, msg);
 
   const listBox = el('div', 'margin:12px 0 8px;display:flex;flex-direction:column;gap:8px;');
@@ -276,7 +279,8 @@ function mountRules(ctx: WebUiPanelContext): void {
     fixScheme(listBox);
   };
 
-  const table = ui.table({ head: ['时间', '触发', '结果'], maxHeight: 280 });
+  // maxHeight 上游类型写的是 string，运行时接受数字；用断言保持原行为，避免与已构建的 dist 不一致
+  const table = ui.table({ head: ['时间', '触发', '结果'], maxHeight: 280 as any });
 
   const renderTable = (items: Overview['items']): void => {
     table.clear(items.length ? `共 ${items.length} 条` : '还没有执行记录');
