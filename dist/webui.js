@@ -65,12 +65,15 @@ var CSS = `
 .ms-extra{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;opacity:.75;}
 .ms-del{margin-left:auto;color:var(--ms-warn);border:1px solid rgba(210,153,34,.35);background:transparent;
   border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit;}
-.ms-offbox{border:1px solid var(--ms-line);border-radius:10px;padding:6px 10px;}
+.ms-offbox{border:1px dashed var(--ms-line);border-radius:10px;padding:4px 10px;}
 .ms-offbox summary{cursor:pointer;font-size:12px;opacity:.6;list-style:none;}
 .ms-offbox[open] summary{margin-bottom:8px;}
+.ms-offbox .ms-task{margin-top:8px;}
 .ms-log{border:1px solid var(--ms-line);border-radius:10px;padding:8px 10px;}
 .ms-log summary{cursor:pointer;font-size:12.5px;opacity:.7;list-style:none;}
-.ms-log summary::-webkit-details-marker,.ms-offbox summary::-webkit-details-marker{display:none;}
+.ms-offbox summary::-webkit-details-marker,.ms-log summary::-webkit-details-marker{display:none;}
+.ms-offbox summary::before,.ms-log summary::before{content:"\u25B8";display:inline-block;margin-right:6px;opacity:.45;transition:transform .15s;}
+.ms-offbox[open] summary::before,.ms-log[open] summary::before{transform:rotate(90deg);}
 .ms-log[open] summary{margin-bottom:8px;}
 .ms-hint{font-size:11.5px;opacity:.5;}
 `;
@@ -102,7 +105,12 @@ function inText(min) {
   return m ? `${h} \u5C0F\u65F6 ${m} \u5206\u540E` : `${h} \u5C0F\u65F6\u540E`;
 }
 function baseName(p) {
-  return String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+  const s = String(p);
+  if (s.toLowerCase().startsWith("appsfolder:")) {
+    const id = s.slice("appsfolder:".length);
+    return id.split(".").filter(Boolean).pop() || id;
+  }
+  return s.split(/[\\/]/).filter(Boolean).pop() || s;
 }
 function schemeOf() {
   const root = document.documentElement;
@@ -216,7 +224,11 @@ function mountRules(ctx) {
   const msg = ui.msgline();
   const tools = el("div", "ms-tools");
   const bannerBox = el("div", "ms-list");
-  wrap.append(hero, bannerBox, tools, msg, listBox);
+  const logBox = el("details", "ms-log");
+  const logSum = el("summary", "", "\u6267\u884C\u8BB0\u5F55");
+  const table = ui.table({ head: ["\u65F6\u95F4", "\u4EFB\u52A1", "\u7ED3\u679C"], maxHeight: 240 });
+  logBox.append(logSum, table.el);
+  wrap.append(hero, bannerBox, tools, msg, listBox, logBox);
   const g = window;
   if (!g.__msPopBound2) {
     g.__msPopBound2 = true;
@@ -469,6 +481,12 @@ function mountRules(ctx) {
     }
     fixScheme(listBox);
   }
+  function renderTable(items) {
+    const list = items || [];
+    logSum.textContent = list.length ? `\u6267\u884C\u8BB0\u5F55\uFF08\u6700\u8FD1 ${list.length} \u6761\uFF09` : "\u6267\u884C\u8BB0\u5F55";
+    table.clear(list.length ? `\u5171 ${list.length} \u6761` : "\u8FD8\u6CA1\u6709\u6267\u884C\u8BB0\u5F55");
+    for (const it of list) table.addRow([shortTime(it.ts), it.rule || "\u2014", it.result || "\u2014"]);
+  }
   tools.append(
     ui.button("\u65B0\u5EFA\u4EFB\u52A1", {
       size: "sm",
@@ -513,6 +531,7 @@ function mountRules(ctx) {
       active = d?.active ?? "";
       renderHero(d);
       renderList();
+      renderTable(d?.items ?? []);
       if (d?.lastResult) msg.info(`\u4E0A\u6B21\u7ED3\u679C\uFF1A${d.lastResult}`);
     } catch {
     }

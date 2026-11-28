@@ -116,12 +116,15 @@ const CSS = `
 .ms-extra{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;opacity:.75;}
 .ms-del{margin-left:auto;color:var(--ms-warn);border:1px solid rgba(210,153,34,.35);background:transparent;
   border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit;}
-.ms-offbox{border:1px solid var(--ms-line);border-radius:10px;padding:6px 10px;}
+.ms-offbox{border:1px dashed var(--ms-line);border-radius:10px;padding:4px 10px;}
 .ms-offbox summary{cursor:pointer;font-size:12px;opacity:.6;list-style:none;}
 .ms-offbox[open] summary{margin-bottom:8px;}
+.ms-offbox .ms-task{margin-top:8px;}
 .ms-log{border:1px solid var(--ms-line);border-radius:10px;padding:8px 10px;}
 .ms-log summary{cursor:pointer;font-size:12.5px;opacity:.7;list-style:none;}
-.ms-log summary::-webkit-details-marker,.ms-offbox summary::-webkit-details-marker{display:none;}
+.ms-offbox summary::-webkit-details-marker,.ms-log summary::-webkit-details-marker{display:none;}
+.ms-offbox summary::before,.ms-log summary::before{content:"▸";display:inline-block;margin-right:6px;opacity:.45;transition:transform .15s;}
+.ms-offbox[open] summary::before,.ms-log[open] summary::before{transform:rotate(90deg);}
 .ms-log[open] summary{margin-bottom:8px;}
 .ms-hint{font-size:11.5px;opacity:.5;}
 `;
@@ -158,7 +161,12 @@ function inText(min: number): string {
 }
 
 function baseName(p: string): string {
-  return String(p).split(/[\\/]/).filter(Boolean).pop() || String(p);
+  const s = String(p);
+  if (s.toLowerCase().startsWith('appsfolder:')) {
+    const id = s.slice('appsfolder:'.length);
+    return id.split('.').filter(Boolean).pop() || id;
+  }
+  return s.split(/[\\/]/).filter(Boolean).pop() || s;
 }
 
 /** 原生时间选择器的弹出层只认 color-scheme；面板可能是先创建后挂载，所以要延迟再校一次 */
@@ -302,7 +310,13 @@ function mountRules(ctx: WebUiPanelContext): void {
   const tools = el('div', 'ms-tools');
   const bannerBox = el('div', 'ms-list');
 
-  wrap.append(hero, bannerBox, tools, msg, listBox);
+  // 执行记录默认折叠：平时只看「上次结果」，要排查再展开
+  const logBox = el('details', 'ms-log');
+  const logSum = el('summary', '', '执行记录');
+  const table = ui.table({ head: ['时间', '任务', '结果'], maxHeight: 240 as any });
+  logBox.append(logSum, table.el);
+
+  wrap.append(hero, bannerBox, tools, msg, listBox, logBox);
 
   // 点空白处收起所有自绘下拉（只绑一次）
   const g = window as unknown as { __msPopBound2?: boolean };
@@ -580,6 +594,13 @@ function mountRules(ctx: WebUiPanelContext): void {
     fixScheme(listBox);
   }
 
+  function renderTable(items: Overview['items']): void {
+    const list = items || [];
+    logSum.textContent = list.length ? `执行记录（最近 ${list.length} 条）` : '执行记录';
+    table.clear(list.length ? `共 ${list.length} 条` : '还没有执行记录');
+    for (const it of list) table.addRow([shortTime(it.ts), it.rule || '—', it.result || '—']);
+  }
+
   // 顶部按钮
   tools.append(
     ui.button('新建任务', {
@@ -618,6 +639,7 @@ function mountRules(ctx: WebUiPanelContext): void {
       active = d?.active ?? '';
       renderHero(d);
       renderList();
+      renderTable(d?.items ?? []);
       if (d?.lastResult) msg.info(`上次结果：${d.lastResult}`);
     } catch {
       /* run() 已经报过错 */
