@@ -157,3 +157,24 @@ test('开关：已是目标状态不重复调用，未知 id 只记录', async (
   assert.ok(out.some((x: string) => x.includes('a 已是开启')));
   assert.ok(out.some((x: string) => x.includes('nope 不存在')));
 });
+
+// ── 面板保存不能丢字段（2026-11-28）──────────────────────────
+
+test('面板保存：保留 launch，写入 worlds/enabled', async () => {
+  const json = JSON.stringify([{ at: '09:00', launch: ['C:/app/wps.exe'], enabled: false }]);
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: json } });
+  let saved = '';
+  w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
+
+  const r = await w.invokePanel('rules', 'saveRules', [[{
+    at: '06:00', provider: '', window: 0, mode: '', enabled: true,
+    worlds: { 'gpt-sovits': true, singer: true }, extra: {},
+  }]]);
+  assert.equal(r.ok, true);
+  const out = JSON.parse(saved);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].at, '06:00');
+  assert.deepEqual(out[0].worlds, { 'gpt-sovits': true, singer: true });
+  assert.equal(out[0].enabled, true);
+  assert.deepEqual(out[0].launch, ['C:/app/wps.exe']); // 面板没编辑，但不能丢
+});

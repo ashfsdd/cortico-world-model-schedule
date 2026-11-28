@@ -2,6 +2,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.2.1] - 2026-11-28
+
+### 新增
+- 面板规则表加两列：**启用**（勾选框）与 **插件**（三态：不改 / 开 / 关）
+  - 以前只能在 `rulesJson` 里手写 `worlds`，面板看不到，所以找不到「插件定时启用」
+- 面板接口 `overview` 返回可用 World 列表（按运行状态排序，带中文名）
+
+### 修复
+- 面板保存从「整份重写」改为「按行合并」：以前点一次保存会把 `launch` / `kill` / `worlds` 全冲掉
+- 新增 `npm run build:webui`（esbuild 打包 `src/webui/client.ts` → `dist/webui.js`）
+
+### 测试
+- 20 → 21（新增「面板保存保留 launch」用例）
+
 ## [0.2.0] - 2026-11-28
 
 ### 新增

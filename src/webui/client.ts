@@ -13,7 +13,20 @@ import type { WebUiClientBundle, WebUiPanelContext } from 'cortico/web/shared/cl
 /** msgline() 运行时带 info/error，上游类型只声明成 HTMLDivElement */
 type MsgLine = HTMLDivElement & { info: (s: string) => void; error: (s: string) => void };
 
-type RuleRow = { at: string; provider: string; window: number; mode: string };
+type RuleRow = {
+  at: string;
+  provider: string;
+  window: number;
+  mode: string;
+  /** 这条规则是否启用（false = 留着但不执行） */
+  enabled: boolean;
+  /** 到点开关哪些 World 插件：{ "gpt-sovits": true } */
+  worlds: Record<string, boolean>;
+  /** 原样保留、面板不编辑的字段（launch/kill），保存时不能丢 */
+  extra?: Record<string, unknown>;
+};
+
+type WorldMeta = { id: string; label: string; active: boolean };
 
 type Overview = {
   rules: RuleRow[];
@@ -24,6 +37,7 @@ type Overview = {
   lastRunAt: string;
   lastResult: string;
   enabled: boolean;
+  worlds?: WorldMeta[];
 };
 
 const MODES: Array<{ v: string; label: string }> = [
@@ -178,11 +192,53 @@ function makeSelect(
   return wrap;
 }
 
+/** 一行里的「插件」格子：点开勾选要开/关的 World（默认不改） */
+function makeWorldCell(row: RuleRow, meta: WorldMeta[], refresh: () => void): HTMLElement {
+  const det = el('details', 'font-size:12px;position:relative;');
+  const sum = el(
+    'summary',
+    'cursor:pointer;list-style:none;padding:5px 8px;border:1px solid rgba(128,128,128,.3);' +
+      'border-radius:7px;background:rgba(128,128,128,.13);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+  );
+  const count = Object.keys(row.worlds || {}).length;
+  sum.textContent = count ? `插件 ${count}` : '插件';
+  det.append(sum);
+
+  const box = el('div', 'margin-top:6px;display:flex;flex-direction:column;gap:5px;z-index:5;');
+  if (!meta.length) {
+    box.append(el('div', 'opacity:.55;', '没有可用插件'));
+  }
+  for (const w of meta) {
+    const line = el('div', 'display:flex;align-items:center;gap:6px;min-width:0;');
+    const name = el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85;', w.label);
+    const cur = row.worlds?.[w.id];
+    const sel = makeSelect(
+      cur === true ? 'on' : cur === false ? 'off' : '',
+      [
+        { v: '', label: '不改' },
+        { v: 'on', label: '开' },
+        { v: 'off', label: '关' },
+      ],
+      (v) => {
+        if (!row.worlds) row.worlds = {};
+        if (!v) delete row.worlds[w.id];
+        else row.worlds[w.id] = v === 'on';
+        sum.textContent = Object.keys(row.worlds).length ? `插件 ${Object.keys(row.worlds).length}` : '插件';
+        refresh();
+      },
+    );
+    line.append(name, sel);
+    box.append(line);
+  }
+  det.append(box);
+  return det;
+}
+
 function mountRules(ctx: WebUiPanelContext): void {
   const ui = ctx.ui;
   const sheet = ui.sheet({
     title: '规则与记录',
-    desc: '上面是时刻表：到点自动切模型、调上下文窗口、改群消息接收模式。改完点保存，30 秒内生效。',
+    desc: '上面是时刻表：到点自动切模型、调上下文窗口、改群消息接收模式、开关 World 插件（勾「启用」才会执行）。改完点保存，30 秒内生效。',
   });
   ctx.root.append(sheet.el);
 
@@ -204,6 +260,7 @@ function mountRules(ctx: WebUiPanelContext): void {
 
   let rows: RuleRow[] = [];
   let providers: string[] = [];
+  let worlds: WorldMeta[] = [];
 
   const run = async (method: string, args?: unknown[]): Promise<any> => {
     try {
@@ -221,18 +278,28 @@ function mountRules(ctx: WebUiPanelContext): void {
       return;
     }
     const head = el('div',
-      'display:grid;grid-template-columns:96px 1fr 96px 1fr 44px;gap:8px;font-size:12px;opacity:.62;padding:0 2px;');
+      'display:grid;grid-template-columns:52px 96px 1fr 96px 1fr 120px 44px;gap:8px;font-size:12px;opacity:.62;padding:0 2px;');
     head.append(
+      el('span', '', '启用'),
       el('span', '', '时间'),
       el('span', '', '模型'),
       el('span', '', '窗口'),
       el('span', '', '群消息'),
+      el('span', '', '插件'),
       el('span', '', ''),
     );
     listBox.append(head);
 
     rows.forEach((r, i) => {
-      const line = el('div', 'display:grid;grid-template-columns:96px 1fr 96px 1fr 44px;gap:8px;align-items:center;');
+      const line = el('div', 'display:grid;grid-template-columns:52px 96px 1fr 96px 1fr 120px 44px;gap:8px;align-items:start;');
+
+      const on = el('input', 'margin-top:7px;') as HTMLInputElement;
+      on.type = 'checkbox';
+      on.checked = r.enabled !== false;
+      on.title = '取消勾选 = 这条规则保留但不执行';
+      on.onchange = () => {
+        rows[i].enabled = on.checked;
+      };
 
       const time = el('input', INPUT_CSS) as HTMLInputElement;
       time.type = 'time';
@@ -273,7 +340,8 @@ function mountRules(ctx: WebUiPanelContext): void {
         renderRows();
       };
 
-      line.append(time, prov, win, mode, del);
+      const worldCell = makeWorldCell(r, worlds, () => {});
+      line.append(on, time, prov, win, mode, worldCell, del);
       listBox.append(line);
     });
     fixScheme(listBox);
@@ -294,7 +362,7 @@ function mountRules(ctx: WebUiPanelContext): void {
     ui.button('+ 添加一行', {
       size: 'sm',
       onClick: () => {
-        rows.push({ at: '12:00', provider: '', window: 0, mode: '' });
+        rows.push({ at: '12:00', provider: '', window: 0, mode: '', enabled: true, worlds: {} });
         renderRows();
       },
     }),
@@ -312,13 +380,17 @@ function mountRules(ctx: WebUiPanelContext): void {
   async function load(): Promise<void> {
     try {
       const d = (await run('overview')) as Overview;
-      rows = (d?.rules ?? []).map((r) => ({
+      rows = (d?.rules ?? []).map((r: any) => ({
         at: r.at,
         provider: r.provider || '',
         window: Number(r.window) || 0,
         mode: r.mode || '',
+        enabled: r.enabled !== false,
+        worlds: (r.worlds && typeof r.worlds === 'object') ? { ...r.worlds } : {},
+        extra: r.extra || {},
       }));
       providers = d?.providers ?? [];
+      worlds = (d?.worlds ?? []) as WorldMeta[];
       status.innerHTML = '';
       const chip = (label: string, value: string) => {
         const s = el('span', '');
@@ -350,7 +422,17 @@ function mountRules(ctx: WebUiPanelContext): void {
         return;
       }
     }
-    const d = (await run('saveRules', [rows])) as { ok: boolean; message: string };
+    // worlds / enabled / extra 一起回传：面板不编辑的 launch/kill 不能因此丢掉
+    const payload = rows.map((r) => ({
+      at: r.at,
+      provider: r.provider,
+      window: r.window,
+      mode: r.mode,
+      enabled: r.enabled !== false,
+      worlds: r.worlds || {},
+      extra: r.extra || {},
+    }));
+    const d = (await run('saveRules', [payload])) as { ok: boolean; message: string };
     if (d?.ok) msg.info(d.message);
     else msg.error(d?.message || '保存失败');
     await load();

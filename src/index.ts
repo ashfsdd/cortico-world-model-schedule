@@ -176,7 +176,32 @@ export class ModelScheduleWorld {
         provider: r.provider || '',
         window: Number((r.context && (r.context[qianfanKeyFor(r)] ?? Object.values(r.context)[0])) ?? 0) || 0,
         mode: String((r.set && (r.set as any)['worlds.qqbot.receiveMode']) ?? ''),
+        enabled: r.enabled !== false,
+        worlds: r.worlds || {},
+        // 面板不编辑、但要原样带回的字段
+        extra: {
+          ...(r.launch && r.launch.length ? { launch: r.launch } : {}),
+          ...(r.kill && r.kill.length ? { kill: r.kill } : {}),
+          ...(r.killForce ? { killForce: true } : {}),
+        },
       }));
+      let worldList: Array<{ id: string; label: string; active: boolean }> = [];
+      try {
+        const d = await this.get('/api/worlds');
+        const LABELS: Record<string, string> = {
+          'gpt-sovits': '语音合成', singer: '唱歌', qqbot: 'QQ 群聊', 'live-cue': '直播弹幕桥',
+          'model-schedule': '模型分时调度', 'bili-ops': 'B站运营', bilibili: 'B站连接',
+          humanlike: '拟人', memory: '记忆', image: '图片工坊', ocr: '屏幕 OCR',
+          'diary-recall': '日记回廊', 'filter-paper': '滤纸', 'token-ledger': '钱花在哪',
+          'wardrobe-studio': '装扮工作室', presence: '在场', surfing: '上网',
+        };
+        worldList = ((d?.worlds ?? []) as any[])
+          .map((w) => ({ id: String(w.id || ''), label: LABELS[String(w.id)] || String(w.id), active: w.status === 'active' }))
+          .filter((w) => w.id)
+          .sort((a, b) => Number(b.active) - Number(a.active) || a.label.localeCompare(b.label));
+      } catch {
+        worldList = [];
+      }
       let providers: string[] = [];
       try {
         const d = await this.get('/api/providers');
@@ -195,29 +220,67 @@ export class ModelScheduleWorld {
         lastRunAt: this.lastRunAt,
         lastResult: this.lastResult,
         enabled: Boolean(this.liveCfg().enabled),
+        worlds: worldList,
       };
     }
 
     if (method === 'saveRules') {
       const input = Array.isArray(args?.[0]) ? (args![0] as any[]) : [];
+      // 以现有规则为底按行号合并：面板没编辑的字段（launch/kill/killForce/worlds）不能被保存冲掉
+      const current = this.parseRules();
       const rules: Rule[] = [];
-      for (const r of input) {
+      input.forEach((r, i) => {
         const at = String(r?.at ?? '').trim();
-        if (!/^\d{2}:\d{2}$/.test(at)) continue;
-        const rule: Rule = { at };
+        if (!/^\d{2}:\d{2}$/.test(at)) return;
+        const prev = current[i];
+        const rule: Rule = prev
+          ? {
+              ...prev,
+              context: { ...(prev.context || {}) },
+              set: { ...(prev.set || {}) },
+              restart: [...(prev.restart || [])],
+              worlds: { ...(prev.worlds || {}) },
+            }
+          : { at };
+        rule.at = at;
         const provider = String(r?.provider ?? '').trim();
         if (provider) rule.provider = provider;
+        else delete rule.provider;
         const win = Number(r?.window ?? 0);
         if (Number.isFinite(win) && win > 0) {
           rule.context = { [provider || 'qianfan']: win };
+        } else {
+          delete rule.context;
         }
         const mode = String(r?.mode ?? '').trim();
         if (mode) {
-          rule.set = { 'worlds.qqbot.receiveMode': mode };
-          rule.restart = ['qqbot'];
+          rule.set = { ...(rule.set || {}), 'worlds.qqbot.receiveMode': mode };
+          rule.restart = Array.from(new Set([...(rule.restart || []), 'qqbot']));
+        } else if (rule.set && 'worlds.qqbot.receiveMode' in rule.set) {
+          delete (rule.set as any)['worlds.qqbot.receiveMode'];
+          if (!Object.keys(rule.set).length) delete rule.set;
+        }
+        const w = r?.worlds;
+        if (w && typeof w === 'object' && !Array.isArray(w)) {
+          const clean: Record<string, boolean> = {};
+          for (const [k, v] of Object.entries(w)) {
+            if (typeof v === 'boolean') clean[String(k)] = v;
+          }
+          if (Object.keys(clean).length) rule.worlds = clean;
+          else delete rule.worlds;
+        } else {
+          delete rule.worlds;
+        }
+        rule.enabled = r?.enabled !== false;
+        // extra 里若显式带回来，以它为准（当前面板只读透传）
+        const ex = r?.extra;
+        if (ex && typeof ex === 'object') {
+          if (Array.isArray((ex as any).launch) && (ex as any).launch.length) rule.launch = (ex as any).launch.map((x: any) => String(x));
+          if (Array.isArray((ex as any).kill) && (ex as any).kill.length) rule.kill = (ex as any).kill.map((x: any) => String(x));
+          if ((ex as any).killForce === true) rule.killForce = true;
         }
         rules.push(rule);
-      }
+      });
       rules.sort((a, b) => String(a.at).localeCompare(String(b.at)));
       const rulesJson = JSON.stringify(rules, null, 2);
       try {

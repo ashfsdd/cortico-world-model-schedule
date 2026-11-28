@@ -105,11 +105,49 @@ function makeSelect(value, options, onChange) {
   wrap.append(btn, list);
   return wrap;
 }
+function makeWorldCell(row, meta, refresh) {
+  const det = el("details", "font-size:12px;position:relative;");
+  const sum = el(
+    "summary",
+    "cursor:pointer;list-style:none;padding:5px 8px;border:1px solid rgba(128,128,128,.3);border-radius:7px;background:rgba(128,128,128,.13);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+  );
+  const count = Object.keys(row.worlds || {}).length;
+  sum.textContent = count ? `\u63D2\u4EF6 ${count}` : "\u63D2\u4EF6";
+  det.append(sum);
+  const box = el("div", "margin-top:6px;display:flex;flex-direction:column;gap:5px;z-index:5;");
+  if (!meta.length) {
+    box.append(el("div", "opacity:.55;", "\u6CA1\u6709\u53EF\u7528\u63D2\u4EF6"));
+  }
+  for (const w of meta) {
+    const line = el("div", "display:flex;align-items:center;gap:6px;min-width:0;");
+    const name = el("span", "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85;", w.label);
+    const cur = row.worlds?.[w.id];
+    const sel = makeSelect(
+      cur === true ? "on" : cur === false ? "off" : "",
+      [
+        { v: "", label: "\u4E0D\u6539" },
+        { v: "on", label: "\u5F00" },
+        { v: "off", label: "\u5173" }
+      ],
+      (v) => {
+        if (!row.worlds) row.worlds = {};
+        if (!v) delete row.worlds[w.id];
+        else row.worlds[w.id] = v === "on";
+        sum.textContent = Object.keys(row.worlds).length ? `\u63D2\u4EF6 ${Object.keys(row.worlds).length}` : "\u63D2\u4EF6";
+        refresh();
+      }
+    );
+    line.append(name, sel);
+    box.append(line);
+  }
+  det.append(box);
+  return det;
+}
 function mountRules(ctx) {
   const ui = ctx.ui;
   const sheet = ui.sheet({
     title: "\u89C4\u5219\u4E0E\u8BB0\u5F55",
-    desc: "\u4E0A\u9762\u662F\u65F6\u523B\u8868\uFF1A\u5230\u70B9\u81EA\u52A8\u5207\u6A21\u578B\u3001\u8C03\u4E0A\u4E0B\u6587\u7A97\u53E3\u3001\u6539\u7FA4\u6D88\u606F\u63A5\u6536\u6A21\u5F0F\u3002\u6539\u5B8C\u70B9\u4FDD\u5B58\uFF0C30 \u79D2\u5185\u751F\u6548\u3002"
+    desc: "\u4E0A\u9762\u662F\u65F6\u523B\u8868\uFF1A\u5230\u70B9\u81EA\u52A8\u5207\u6A21\u578B\u3001\u8C03\u4E0A\u4E0B\u6587\u7A97\u53E3\u3001\u6539\u7FA4\u6D88\u606F\u63A5\u6536\u6A21\u5F0F\u3001\u5F00\u5173 World \u63D2\u4EF6\uFF08\u52FE\u300C\u542F\u7528\u300D\u624D\u4F1A\u6267\u884C\uFF09\u3002\u6539\u5B8C\u70B9\u4FDD\u5B58\uFF0C30 \u79D2\u5185\u751F\u6548\u3002"
   });
   ctx.root.append(sheet.el);
   const g = window;
@@ -126,6 +164,7 @@ function mountRules(ctx) {
   sheet.body.append(listBox);
   let rows = [];
   let providers = [];
+  let worlds = [];
   const run = async (method, args) => {
     try {
       return await ctx.invoke(method, args);
@@ -142,18 +181,27 @@ function mountRules(ctx) {
     }
     const head = el(
       "div",
-      "display:grid;grid-template-columns:96px 1fr 96px 1fr 44px;gap:8px;font-size:12px;opacity:.62;padding:0 2px;"
+      "display:grid;grid-template-columns:52px 96px 1fr 96px 1fr 120px 44px;gap:8px;font-size:12px;opacity:.62;padding:0 2px;"
     );
     head.append(
+      el("span", "", "\u542F\u7528"),
       el("span", "", "\u65F6\u95F4"),
       el("span", "", "\u6A21\u578B"),
       el("span", "", "\u7A97\u53E3"),
       el("span", "", "\u7FA4\u6D88\u606F"),
+      el("span", "", "\u63D2\u4EF6"),
       el("span", "", "")
     );
     listBox.append(head);
     rows.forEach((r, i) => {
-      const line = el("div", "display:grid;grid-template-columns:96px 1fr 96px 1fr 44px;gap:8px;align-items:center;");
+      const line = el("div", "display:grid;grid-template-columns:52px 96px 1fr 96px 1fr 120px 44px;gap:8px;align-items:start;");
+      const on = el("input", "margin-top:7px;");
+      on.type = "checkbox";
+      on.checked = r.enabled !== false;
+      on.title = "\u53D6\u6D88\u52FE\u9009 = \u8FD9\u6761\u89C4\u5219\u4FDD\u7559\u4F46\u4E0D\u6267\u884C";
+      on.onchange = () => {
+        rows[i].enabled = on.checked;
+      };
       const time = el("input", INPUT_CSS);
       time.type = "time";
       time.value = r.at;
@@ -188,7 +236,9 @@ function mountRules(ctx) {
         rows.splice(i, 1);
         renderRows();
       };
-      line.append(time, prov, win, mode, del);
+      const worldCell = makeWorldCell(r, worlds, () => {
+      });
+      line.append(on, time, prov, win, mode, worldCell, del);
       listBox.append(line);
     });
     fixScheme(listBox);
@@ -205,7 +255,7 @@ function mountRules(ctx) {
     ui.button("+ \u6DFB\u52A0\u4E00\u884C", {
       size: "sm",
       onClick: () => {
-        rows.push({ at: "12:00", provider: "", window: 0, mode: "" });
+        rows.push({ at: "12:00", provider: "", window: 0, mode: "", enabled: true, worlds: {} });
         renderRows();
       }
     }),
@@ -225,9 +275,13 @@ function mountRules(ctx) {
         at: r.at,
         provider: r.provider || "",
         window: Number(r.window) || 0,
-        mode: r.mode || ""
+        mode: r.mode || "",
+        enabled: r.enabled !== false,
+        worlds: r.worlds && typeof r.worlds === "object" ? { ...r.worlds } : {},
+        extra: r.extra || {}
       }));
       providers = d?.providers ?? [];
+      worlds = d?.worlds ?? [];
       status.innerHTML = "";
       const chip = (label, value) => {
         const s = el("span", "");
@@ -257,7 +311,16 @@ function mountRules(ctx) {
         return;
       }
     }
-    const d = await run("saveRules", [rows]);
+    const payload = rows.map((r) => ({
+      at: r.at,
+      provider: r.provider,
+      window: r.window,
+      mode: r.mode,
+      enabled: r.enabled !== false,
+      worlds: r.worlds || {},
+      extra: r.extra || {}
+    }));
+    const d = await run("saveRules", [payload]);
     if (d?.ok) msg.info(d.message);
     else msg.error(d?.message || "\u4FDD\u5B58\u5931\u8D25");
     await load();

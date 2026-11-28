@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Cortico World: 按时间自动切换模型供应商、上下文窗口与任意配置项（零 token）",
   "type": "module",
   "main": "./src/index.ts",
@@ -25,7 +25,8 @@
     "test": "node --import tsx --test test/smoke.test.ts",
     "prepublishOnly": "npm run prepublish-check && npm run typecheck && npm test",
     "prepublish-check": "python scripts/prepublish_check.py",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:webui": "node scripts/build_webui.mjs"
   },
   "author": "然哥",
   "repository": {
@@ -37,9 +38,10 @@
     "url": "https://github.com/ashfsdd/cortico-world-model-schedule/issues"
   },
   "devDependencies": {
-    "tsx": "^4.19.0",
-    "typescript": "^5.7.0",
     "@types/node": "^22.10.0",
-    "cortico": "0.2.19"
+    "cortico": "0.2.19",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }
