@@ -1,13 +1,11 @@
 /**
- * 定时管家 · 面板（2026-11-28 重构信息架构）
+ * 定时管家 · 面板（2026-11-29 二次精简）
  *
- * 设计原则（按使用反馈定的）：
- *   1) 默认只显示「已经配了什么」，不显示「不改」「不切换」这类空状态；
- *   2) 编辑收进任务卡内部，点开才出现，避免一屏几十个下拉框；
- *   3) 已停用的任务折叠起来，不占视线；
- *   4) 执行记录默认折叠，最近一次结果放在顶部摘要里。
- *
- * 数据仍然是 rulesJson，字段名一个没改；改的只是呈现方式。
+ * 这一版解决四件事：
+ *   1) 「添加插件 / 添加动作」的下拉改成挂在 body 上的浮层，不再被任务卡的 overflow 裁掉；
+ *   2) 编辑区只显示「已经启用的动作」，其余收进「+ 添加动作」，不再铺一排空复选框；
+ *   3) 启用 / 开机执行换成开关，开机执行可切「每次启动 / 每天一次」；
+ *   4) 改完自动保存（800ms 防抖），不会再出现「勾了但没点保存」的错觉。
  */
 import type { WebUiClientBundle, WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
 
@@ -23,6 +21,8 @@ type RuleRow = {
   enabled: boolean;
   /** Coo 启动就执行（不管几点） */
   onStart: boolean;
+  /** 开机执行策略：每次启动 / 每天一次 */
+  onStartPolicy: 'always' | 'daily';
   /** 到点开关哪些 World 插件：{ "gpt-sovits": true } */
   worlds: Record<string, boolean>;
   /** 面板里「插件启停」这个动作是否打开（关掉时保留选择，只是不保存） */
@@ -62,6 +62,7 @@ const CSS = `
 .ms-v{font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-sub{font-size:11.5px;opacity:.55;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.ms-dirty{font-size:11.5px;opacity:.5;margin-left:2px;}
 .ms-banner{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--ms-line);border-radius:10px;
   padding:8px 11px;font-size:12.5px;background:var(--ms-soft);}
 .ms-banner.is-warn{border-color:rgba(210,153,34,.45);background:rgba(210,153,34,.08);}
@@ -83,29 +84,39 @@ const CSS = `
 .ms-chip.is-accent{border-color:rgba(110,168,254,.4);background:var(--ms-accent-soft);}
 .ms-chip.is-boot{border-color:rgba(63,185,80,.45);background:rgba(63,185,80,.1);}
 .ms-chip.is-warn{border-color:rgba(210,153,34,.4);color:var(--ms-warn);}
-.ms-empty{font-size:12px;opacity:.45;}
 .ms-edit{border:1px solid var(--ms-line);background:transparent;color:inherit;border-radius:8px;
   padding:3px 10px;font-size:12px;cursor:pointer;flex:none;font-family:inherit;}
 .ms-edit:hover{border-color:var(--ms-line-strong);}
-.ms-ed{border-top:1px dashed var(--ms-line);padding:12px;display:flex;flex-direction:column;gap:11px;}
-.ms-ed-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+.ms-ed{border-top:1px dashed var(--ms-line);padding:12px;display:flex;flex-direction:column;gap:10px;}
+.ms-ed-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
 .ms-field{display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.85;}
 .ms-input{background:rgba(128,128,128,.12);color:inherit;border:1px solid var(--ms-line);
   border-radius:7px;padding:5px 8px;font-size:13px;font-family:inherit;outline:none;}
 .ms-input:focus{border-color:rgba(110,168,254,.55);}
-.ms-act{display:grid;grid-template-columns:126px minmax(0,1fr);gap:10px;align-items:center;}
-@media(max-width:640px){.ms-act{grid-template-columns:1fr;gap:6px;}}
-.ms-act-label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none;}
-.ms-act[data-on="0"] .ms-ctl{display:none;}
-.ms-ctl{min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-.ms-check{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;}
-.ms-check input,.ms-act-label input{accent-color:var(--ms-accent);margin:0;}
+.ms-switch{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none;font-size:12px;opacity:.9;}
+.ms-switch input{position:absolute;opacity:0;width:0;height:0;}
+.ms-switch i{width:30px;height:17px;border-radius:999px;background:rgba(140,150,170,.3);position:relative;
+  transition:background .15s;flex:none;}
+.ms-switch i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;
+  background:#fff;transition:transform .15s;}
+.ms-switch input:checked + i{background:var(--ms-accent);}
+.ms-switch input:checked + i::after{transform:translateX(13px);}
 .ms-seg{display:inline-flex;border:1px solid var(--ms-line);border-radius:8px;overflow:hidden;}
 .ms-seg button{border:0;background:transparent;color:inherit;font-family:inherit;font-size:12px;
-  padding:5px 10px;cursor:pointer;opacity:.65;border-right:1px solid var(--ms-line);}
+  padding:4px 9px;cursor:pointer;opacity:.65;border-right:1px solid var(--ms-line);}
 .ms-seg button:last-child{border-right:0;}
 .ms-seg button.is-on{background:var(--ms-accent-soft);opacity:1;font-weight:600;}
-.ms-add{width:150px;}
+.ms-action{border:1px solid var(--ms-line);border-radius:10px;background:rgba(140,150,170,.03);}
+.ms-action-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;
+  border-bottom:1px dashed var(--ms-line);font-size:12px;opacity:.8;}
+.ms-action-body{padding:8px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.ms-x{border:0;background:transparent;color:inherit;opacity:.38;cursor:pointer;font-size:15px;line-height:1;
+  padding:0 4px;font-family:inherit;}
+.ms-x:hover{opacity:.9;color:var(--ms-warn);}
+.ms-ctl{min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;}
+.ms-add{width:150px;flex:none;}
+.ms-ed-add{display:flex;}
+.ms-ed-add>div{width:160px;}
 .ms-wchip{display:inline-flex;align-items:center;border:1px solid var(--ms-line);border-radius:999px;
   overflow:hidden;font-size:12px;background:var(--ms-chip);}
 .ms-wchip span{padding:2px 8px;}
@@ -114,8 +125,9 @@ const CSS = `
 .ms-wchip button.is-on{color:var(--ms-on);font-weight:600;}
 .ms-wchip button.is-x{opacity:.45;}
 .ms-extra{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;opacity:.75;}
-.ms-del{margin-left:auto;color:var(--ms-warn);border:1px solid rgba(210,153,34,.35);background:transparent;
-  border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit;}
+.ms-del{margin-left:auto;color:var(--ms-warn);background:transparent;border:0;
+  padding:2px 4px;font-size:12px;cursor:pointer;font-family:inherit;opacity:.75;}
+.ms-del:hover{opacity:1;}
 .ms-offbox{border:1px dashed var(--ms-line);border-radius:10px;padding:4px 10px;}
 .ms-offbox summary{cursor:pointer;font-size:12px;opacity:.6;list-style:none;}
 .ms-offbox[open] summary{margin-bottom:8px;}
@@ -203,22 +215,82 @@ function fixScheme(root: ParentNode): void {
 
 let schemeTimer: number | null = null;
 
-/**
- * 自绘下拉：原生 <select> 的弹出列表是系统窗口，深色主题下必然白屏一块，CSS 管不到。
- * 颜色跟着当前主题走，浅色主题不再弹一块黑。
- */
+// ── 浮层下拉（挂在 body 上，不会被任务卡的 overflow 裁掉）──────────
+
+let popEl: HTMLElement | null = null;
+let popAnchor: HTMLElement | null = null;
+let popBound = false;
+
+function closePop(): void {
+  if (popEl) popEl.style.display = 'none';
+  popAnchor = null;
+}
+
+function ensurePop(): HTMLElement {
+  if (popEl) return popEl;
+  popEl = document.createElement('div');
+  popEl.className = 'ms-pop';
+  popEl.style.cssText =
+    'position:fixed;z-index:10000;display:none;max-height:240px;overflow:auto;padding:4px 0;' +
+    'border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.4);';
+  document.body.append(popEl);
+  if (!popBound) {
+    popBound = true;
+    document.addEventListener('click', closePop);
+    window.addEventListener('scroll', closePop, true);
+    window.addEventListener('resize', closePop);
+  }
+  return popEl;
+}
+
+function openPop(anchor: HTMLElement, options: Array<{ v: string; label: string }>, onPick: (v: string) => void): void {
+  const pop = ensurePop();
+  if (popAnchor === anchor && pop.style.display === 'block') { closePop(); return; }
+  closePop();
+
+  const dark = schemeOf() === 'dark';
+  const fg = dark ? '#eceae6' : '#20242c';
+  const hover = dark ? 'rgba(122,162,247,.18)' : 'rgba(70,120,220,.12)';
+  pop.style.background = dark ? '#1b1d21' : '#ffffff';
+  pop.style.color = fg;
+  pop.style.border = '1px solid rgba(150,150,150,.35)';
+  pop.textContent = '';
+
+  for (const o of options) {
+    const item = el('div', '', o.label);
+    item.style.cssText = `padding:6px 10px;font-size:13px;cursor:pointer;color:${fg};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    item.addEventListener('mouseenter', () => { item.style.background = hover; });
+    item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closePop();
+      onPick(o.v);
+    });
+    pop.append(item);
+  }
+
+  const r = anchor.getBoundingClientRect();
+  const width = Math.max(160, Math.min(Math.max(r.width, 160), window.innerWidth - 16));
+  const h = Math.min(240, options.length * 30 + 8);
+  const left = Math.min(Math.max(8, r.left), window.innerWidth - width - 8);
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  pop.style.width = `${width}px`;
+  pop.style.maxHeight = `${Math.min(240, window.innerHeight - top - 12)}px`;
+  pop.style.display = 'block';
+  popAnchor = anchor;
+}
+
+/** 自绘下拉：原生 <select> 的弹出列表是系统窗口，深色主题下会白屏一块 */
 function makeSelect(
   value: string,
   options: Array<{ v: string; label: string }>,
   onChange: (v: string) => void,
 ): HTMLElement {
-  const dark = schemeOf() === 'dark';
-  const popBg = dark ? '#1b1d21' : '#ffffff';
-  const popFg = dark ? '#eceae6' : '#20242c';
-  const hover = dark ? 'rgba(122,162,247,.18)' : 'rgba(70,120,220,.12)';
-
-  const wrap = el('div', 'ms-sel');
-  wrap.style.cssText = 'position:relative;min-width:0;';
+  const wrap = el('div');
+  wrap.style.cssText = 'min-width:0;width:100%;';
   const btn = el('button', 'ms-input');
   btn.type = 'button';
   btn.style.cssText = 'width:100%;text-align:left;cursor:pointer;display:flex;align-items:center;gap:6px;';
@@ -228,12 +300,6 @@ function makeSelect(
   arrow.style.cssText = 'opacity:.45;font-size:9px;flex:none;';
   btn.append(label, arrow);
 
-  const list = el('div', 'ms-pop');
-  list.style.cssText =
-    `position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:200;display:none;background:${popBg};` +
-    `color:${popFg};border:1px solid rgba(150,150,150,.35);border-radius:8px;` +
-    'box-shadow:0 10px 28px rgba(0,0,0,.35);max-height:240px;overflow:auto;padding:4px 0;';
-
   const setLabel = (v: string): void => {
     const hit = options.find((o) => o.v === v);
     label.textContent = hit ? hit.label : '—';
@@ -241,32 +307,18 @@ function makeSelect(
   };
   setLabel(value);
 
-  for (const o of options) {
-    const item = el('div', '', o.label);
-    item.style.cssText = `padding:6px 10px;font-size:13px;cursor:pointer;color:${popFg};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
-    item.addEventListener('mouseenter', () => { item.style.background = hover; });
-    item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
-    item.addEventListener('click', (e) => {
-      e.stopPropagation();
-      list.style.display = 'none';
-      setLabel(o.v);
-      onChange(o.v);
-    });
-    list.append(item);
-  }
-
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const open = list.style.display === 'block';
-    for (const p of document.querySelectorAll<HTMLElement>('.ms-pop')) p.style.display = 'none';
-    list.style.display = open ? 'none' : 'block';
+    openPop(btn, options, (v) => {
+      setLabel(v);
+      onChange(v);
+    });
   });
-
-  wrap.append(btn, list);
+  wrap.append(btn);
   return wrap;
 }
 
-/** 分段按钮：群消息三态用它，比下拉少一次点击，也不会出现「不改」 */
+/** 分段按钮：群消息三态、开机策略用它 */
 function makeSeg(
   value: string,
   options: Array<{ v: string; label: string }>,
@@ -286,14 +338,15 @@ function makeSeg(
   return wrap;
 }
 
-function check(label: string, checked: boolean, onChange: (v: boolean) => void, title = ''): HTMLLabelElement {
-  const lab = el('label', 'ms-check');
+/** 开关：比原生复选框更像「设置」，也和面板其它部分统一 */
+function makeSwitch(label: string, checked: boolean, onChange: (v: boolean) => void, title = ''): HTMLLabelElement {
+  const lab = el('label', 'ms-switch');
   if (title) lab.title = title;
   const inp = el('input') as HTMLInputElement;
   inp.type = 'checkbox';
   inp.checked = checked;
   inp.addEventListener('change', () => onChange(inp.checked));
-  lab.append(inp, document.createTextNode(label));
+  lab.append(inp, el('i'), el('span', '', label));
   return lab;
 }
 
@@ -309,6 +362,7 @@ function mountRules(ctx: WebUiPanelContext): void {
   const msg = ui.msgline() as MsgLine;
   const tools = el('div', 'ms-tools');
   const bannerBox = el('div', 'ms-list');
+  const saveHint = el('span', 'ms-dirty', '已保存');
 
   // 执行记录默认折叠：平时只看「上次结果」，要排查再展开
   const logBox = el('details', 'ms-log');
@@ -318,19 +372,13 @@ function mountRules(ctx: WebUiPanelContext): void {
 
   wrap.append(hero, bannerBox, tools, msg, listBox, logBox);
 
-  // 点空白处收起所有自绘下拉（只绑一次）
-  const g = window as unknown as { __msPopBound2?: boolean };
-  if (!g.__msPopBound2) {
-    g.__msPopBound2 = true;
-    document.addEventListener('click', () => {
-      for (const p of document.querySelectorAll<HTMLElement>('.ms-pop')) p.style.display = 'none';
-    });
-  }
-
   let rows: RuleRow[] = [];
   let providers: string[] = [];
   let worlds: WorldMeta[] = [];
   let active = '';
+  let saveTimer: number | null = null;
+  let saving = false;
+  let pendingSave = false;
 
   const worldLabel = (id: string): string => worlds.find((w) => w.id === id)?.label || id;
 
@@ -392,29 +440,26 @@ function mountRules(ctx: WebUiPanelContext): void {
     }
   }
 
-  function actionRow(
-    label: string,
-    on: boolean,
-    onToggle: (v: boolean) => void,
-    control: HTMLElement,
-  ): HTMLElement {
-    const row = el('div', 'ms-act');
-    row.dataset.on = on ? '1' : '0';
-    const lab = el('label', 'ms-act-label');
-    const inp = el('input') as HTMLInputElement;
-    inp.type = 'checkbox';
-    inp.checked = on;
-    inp.addEventListener('change', () => onToggle(inp.checked));
-    lab.append(inp, document.createTextNode(label));
-    const ctl = el('div', 'ms-ctl');
-    ctl.append(control);
-    row.append(lab, ctl);
-    return row;
+  function actionBlock(label: string, onRemove: () => void, control: HTMLElement): HTMLElement {
+    const box = el('div', 'ms-action');
+    const head = el('div', 'ms-action-head');
+    head.append(el('span', '', label));
+    const x = el('button', 'ms-x', '×');
+    x.type = 'button';
+    x.title = '移除这个动作';
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onRemove();
+    });
+    head.append(x);
+    const body = el('div', 'ms-action-body');
+    body.append(control);
+    box.append(head, body);
+    return box;
   }
 
-  function worldPicker(r: RuleRow, rerender: () => void): HTMLElement {
+  function worldPicker(r: RuleRow, commit: () => void): HTMLElement {
     const box = el('div', 'ms-ctl');
-    box.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
     for (const [id, on] of Object.entries(r.worlds)) {
       const w = el('span', 'ms-wchip');
       w.append(el('span', '', worldLabel(id)));
@@ -424,7 +469,7 @@ function mountRules(ctx: WebUiPanelContext): void {
       tg.addEventListener('click', (e) => {
         e.stopPropagation();
         r.worlds[id] = !r.worlds[id];
-        rerender();
+        commit();
       });
       const del = el('button', 'is-x', '×');
       del.type = 'button';
@@ -432,19 +477,22 @@ function mountRules(ctx: WebUiPanelContext): void {
       del.addEventListener('click', (e) => {
         e.stopPropagation();
         delete r.worlds[id];
-        rerender();
+        commit();
       });
       w.append(tg, del);
       box.append(w);
     }
-    const avail = worlds.filter((w) => !(w.id in r.worlds)).map((w) => ({ v: w.id, label: `${w.label}${w.active ? '（在用）' : ''}` }));
+    const avail = worlds
+      .filter((w) => !(w.id in r.worlds))
+      .map((w) => ({ v: w.id, label: `${w.label}${w.active ? '（在用）' : ''}` }));
     if (avail.length) {
       const add = makeSelect('', [{ v: '', label: '+ 添加插件' }, ...avail], (v) => {
         if (!v) return;
         r.worlds[v] = true;
-        rerender();
+        commit();
       });
       add.classList.add('ms-add');
+      add.style.width = '150px';
       box.append(add);
     }
     if (!Object.keys(r.worlds).length) box.append(el('span', 'ms-hint', '还没选插件'));
@@ -453,75 +501,118 @@ function mountRules(ctx: WebUiPanelContext): void {
 
   function buildEditor(r: RuleRow): HTMLElement {
     const ed = el('div', 'ms-ed');
-    const rerender = (): void => renderList();
+    const commit = (): void => {
+      markDirty();
+      renderList();
+    };
 
-    // 第一行：时间 / 启用 / 开机执行 / 删除
+    // 第一行：时间 / 启用 / 开机执行 / 策略 / 删除
     const top = el('div', 'ms-ed-top');
     const timeLab = el('label', 'ms-field');
     const time = el('input', 'ms-input') as HTMLInputElement;
     time.type = 'time';
     time.value = r.at;
-    time.addEventListener('change', () => { r.at = time.value; });
+    time.style.width = '96px';
+    time.addEventListener('change', () => {
+      r.at = time.value;
+      markDirty();
+    });
     timeLab.append(document.createTextNode('时间'), time);
 
     top.append(
       timeLab,
-      check('启用', r.enabled, (v) => { r.enabled = v; renderList(); }, '不勾 = 保留任务但不执行'),
-      check('开机执行', r.onStart, (v) => { r.onStart = v; }, '不管几点，Coo 一启动就执行这条'),
+      makeSwitch('启用', r.enabled, (v) => { r.enabled = v; markDirty(); renderList(); }, '不启用 = 保留任务但不执行'),
+      makeSwitch('开机执行', r.onStart, (v) => { r.onStart = v; markDirty(); renderList(); }, 'Coo 启动时执行这条'),
     );
-    const del = el('button', 'ms-del', '删除任务');
+    if (r.onStart) {
+      top.append(makeSeg(r.onStartPolicy, [
+        { v: 'always', label: '每次启动' },
+        { v: 'daily', label: '每天一次' },
+      ], (v) => {
+        r.onStartPolicy = v === 'daily' ? 'daily' : 'always';
+        markDirty();
+        renderList();
+      }));
+    }
+
+    const del = el('button', 'ms-del', '删除');
     del.type = 'button';
-    del.addEventListener('click', () => {
+    del.title = '删除这条任务';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
       const i = rows.indexOf(r);
       if (i >= 0) rows.splice(i, 1);
+      markDirty();
       renderList();
     });
     top.append(del);
+    ed.append(top);
 
-    // 动作 1：切模型
-    const provSel = makeSelect(
-      r.provider || '',
-      [{ v: '', label: '选一个供应商' }, ...providers.map((p) => ({ v: p, label: p }))],
-      (v) => { r.provider = v; renderList(); },
-    );
-    const actProv = actionRow('切换模型', Boolean(r.provider), (on) => {
-      r.provider = on ? (active || providers[0] || '') : '';
-      renderList();
-    }, provSel);
+    // 只显示已经启用的动作；其余收进「+ 添加动作」
+    let count = 0;
+    if (r.provider) {
+      count += 1;
+      const sel = makeSelect(
+        r.provider,
+        [{ v: '', label: '选一个供应商' }, ...providers.map((p) => ({ v: p, label: p }))],
+        (v) => {
+          r.provider = v;
+          commit();
+        },
+      );
+      ed.append(actionBlock('切换模型', () => { r.provider = ''; commit(); }, sel));
+    }
+    if (r.window) {
+      count += 1;
+      const box = el('div', 'ms-ctl');
+      const win = el('input', 'ms-input') as HTMLInputElement;
+      win.type = 'number';
+      win.min = '0';
+      win.step = '1000';
+      win.style.width = '110px';
+      win.value = String(r.window);
+      win.addEventListener('change', () => { r.window = Number(win.value) || 0; markDirty(); });
+      box.append(win, el('span', 'ms-hint', `作用于 ${r.provider || 'qianfan'}`));
+      ed.append(actionBlock('上下文窗口', () => { r.window = 0; commit(); }, box));
+    }
+    if (r.mode) {
+      count += 1;
+      const seg = makeSeg(r.mode, [
+        { v: 'hybrid', label: '只 @ 才醒' },
+        { v: 'passive', label: '每条都醒' },
+        { v: 'active', label: '全进未读' },
+      ], (v) => { r.mode = v; commit(); });
+      ed.append(actionBlock('群消息接收', () => { r.mode = ''; commit(); }, seg));
+    }
+    if (r.worldsOn) {
+      count += 1;
+      ed.append(actionBlock('插件启停', () => {
+        r.worldsOn = false;
+        r.worlds = {};
+        commit();
+      }, worldPicker(r, commit)));
+    }
+    if (!count) ed.append(el('div', 'ms-hint', '还没有动作。点下面「添加动作」选一个。'));
 
-    // 动作 2：上下文窗口
-    const winBox = el('div', 'ms-ctl');
-    const win = el('input', 'ms-input') as HTMLInputElement;
-    win.type = 'number';
-    win.min = '0';
-    win.step = '1000';
-    win.style.width = '110px';
-    win.value = r.window ? String(r.window) : '131072';
-    win.addEventListener('change', () => { r.window = Number(win.value) || 0; });
-    winBox.append(win, el('span', 'ms-hint', `作用于 ${r.provider || 'qianfan'}`));
-    const actWin = actionRow('上下文窗口', Boolean(r.window), (on) => {
-      r.window = on ? (Number(win.value) || 131072) : 0;
-      renderList();
-    }, winBox);
-
-    // 动作 3：群消息
-    const modeSeg = makeSeg(r.mode || 'hybrid', [
-      { v: 'hybrid', label: '只 @ 才醒' },
-      { v: 'passive', label: '每条都醒' },
-      { v: 'active', label: '全进未读' },
-    ], (v) => { r.mode = v; renderList(); });
-    const actMode = actionRow('群消息接收', Boolean(r.mode), (on) => {
-      r.mode = on ? 'hybrid' : '';
-      renderList();
-    }, modeSeg);
-
-    // 动作 4：插件启停
-    const actWorlds = actionRow('插件启停', r.worldsOn, (on) => {
-      r.worldsOn = on;
-      renderList();
-    }, worldPicker(r, rerender));
-
-    ed.append(top, actProv, actWin, actMode, actWorlds);
+    const avail: Array<{ v: string; label: string }> = [];
+    if (!r.provider) avail.push({ v: 'provider', label: '切换模型' });
+    if (!r.window) avail.push({ v: 'window', label: '上下文窗口' });
+    if (!r.mode) avail.push({ v: 'mode', label: '群消息接收' });
+    if (!r.worldsOn) avail.push({ v: 'worlds', label: '插件启停' });
+    if (avail.length) {
+      const add = makeSelect('', [{ v: '', label: '+ 添加动作' }, ...avail], (v) => {
+        if (!v) return;
+        if (v === 'provider') r.provider = active || providers[0] || '';
+        if (v === 'window') r.window = 131072;
+        if (v === 'mode') r.mode = 'hybrid';
+        if (v === 'worlds') r.worldsOn = true;
+        commit();
+      });
+      add.style.width = '160px';
+      const box = el('div', 'ms-ed-add');
+      box.append(add);
+      ed.append(box);
+    }
 
     // 面板不编辑、只展示的应用动作
     const ex = (r.extra || {}) as any;
@@ -545,7 +636,10 @@ function mountRules(ctx: WebUiPanelContext): void {
     head.append(el('span', 'ms-dot'), el('span', 'ms-time', r.at || '--:--'));
     const chips = el('div', 'ms-chips');
     const list = actionChips(r);
-    if (r.onStart) list.unshift(chip('开机', 'is-boot', 'Coo 启动就执行'));
+    if (r.onStart) {
+      list.unshift(chip(`开机·${r.onStartPolicy === 'daily' ? '每天' : '每次'}`, 'is-boot',
+        r.onStartPolicy === 'daily' ? 'Coo 启动时执行，每个自然日只跑一次' : 'Coo 每次启动都执行'));
+    }
     if (!list.length) list.push(chip('未配置动作', 'is-warn', '这条任务到点什么也不做'));
     chips.append(...list);
     head.append(chips);
@@ -572,6 +666,7 @@ function mountRules(ctx: WebUiPanelContext): void {
   }
 
   function renderList(): void {
+    closePop();
     listBox.textContent = '';
     const activeRows = rows.filter((r) => r.enabled);
     const offRows = rows.filter((r) => !r.enabled);
@@ -601,25 +696,45 @@ function mountRules(ctx: WebUiPanelContext): void {
     for (const it of list) table.addRow([shortTime(it.ts), it.rule || '—', it.result || '—']);
   }
 
+  function markDirty(): void {
+    saveHint.textContent = '有改动，自动保存中…';
+    saveHint.style.opacity = '.8';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => { void save(true); }, 800);
+  }
+
   // 顶部按钮
   tools.append(
     ui.button('新建任务', {
       size: 'sm',
       onClick: () => {
         rows.push({
-          at: '12:00', provider: '', window: 0, mode: '', enabled: true, onStart: false,
-          worlds: {}, worldsOn: false, extra: {}, open: true,
+          at: '12:00',
+          provider: active || providers[0] || '',
+          window: 0,
+          mode: '',
+          enabled: true,
+          onStart: false,
+          onStartPolicy: 'always',
+          worlds: {},
+          worldsOn: false,
+          extra: {},
+          open: true,
         });
+        markDirty();
         renderList();
       },
     }),
-    ui.button('保存', { size: 'sm', onClick: () => void save() }),
-    ui.button('刷新', { size: 'sm', onClick: () => void load() }),
+    ui.button('保存', { size: 'sm', onClick: () => void save(false) }),
+    ui.button('刷新', { size: 'sm', onClick: () => void load(false) }),
     ui.button('立即对齐', { size: 'sm', onClick: () => void runNow() }),
+    saveHint,
   );
 
-  async function load(): Promise<void> {
+  async function load(preserveOpen = false, quiet = false): Promise<void> {
     try {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      const openAts = new Set(rows.filter((r) => r.open).map((r) => r.at));
       const d = (await run('overview')) as Overview;
       rows = (d?.rules ?? []).map((r: any, i: number) => ({
         key: Number.isInteger(r.key) ? r.key : i,
@@ -629,10 +744,11 @@ function mountRules(ctx: WebUiPanelContext): void {
         mode: r.mode || '',
         enabled: r.enabled !== false,
         onStart: r.onStart === true,
+        onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
         worlds: (r.worlds && typeof r.worlds === 'object') ? { ...r.worlds } : {},
         worldsOn: Boolean(r.worlds && Object.keys(r.worlds).length),
         extra: r.extra || {},
-        open: false,
+        open: preserveOpen ? openAts.has(r.at) : false,
       }));
       providers = d?.providers ?? [];
       worlds = (d?.worlds ?? []) as WorldMeta[];
@@ -640,49 +756,65 @@ function mountRules(ctx: WebUiPanelContext): void {
       renderHero(d);
       renderList();
       renderTable(d?.items ?? []);
-      if (d?.lastResult) msg.info(`上次结果：${d.lastResult}`);
+      saveHint.textContent = '已保存';
+      saveHint.style.opacity = '.5';
+      if (!quiet && d?.lastResult) msg.info(`上次结果：${d.lastResult}`);
     } catch {
       /* run() 已经报过错 */
     }
   }
 
-  async function save(): Promise<void> {
-    if (!rows.length) {
-      msg.error('至少留一条任务，否则等于把这个插件关了');
-      return;
-    }
+  async function save(silent = false): Promise<void> {
+    if (saving) { pendingSave = true; return; }
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     for (const r of rows) {
       if (!/^\d{2}:\d{2}$/.test(r.at)) {
         msg.error(`时间格式不对：${r.at}（要 HH:MM）`);
+        saveHint.textContent = '未保存：时间格式不对';
         return;
       }
     }
-    // key 一起回传：后端按 key 合并，删掉前面的行也不会把 launch/kill 串到别人身上
-    const payload = rows.map((r) => ({
-      key: r.key,
-      at: r.at,
-      provider: r.provider,
-      window: r.window,
-      mode: r.mode,
-      enabled: r.enabled !== false,
-      onStart: r.onStart === true,
-      worlds: r.worldsOn ? (r.worlds || {}) : {},
-      extra: r.extra || {},
-    }));
-    const d = (await run('saveRules', [payload])) as { ok: boolean; message: string };
-    if (d?.ok) msg.info(d.message);
-    else msg.error(d?.message || '保存失败');
-    await load();
+    saving = true;
+    try {
+      const payload = rows.map((r) => ({
+        key: r.key,
+        at: r.at,
+        provider: r.provider,
+        window: r.window,
+        mode: r.mode,
+        enabled: r.enabled !== false,
+        onStart: r.onStart === true,
+        onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
+        worlds: r.worldsOn ? (r.worlds || {}) : {},
+        extra: r.extra || {},
+      }));
+      const d = (await run('saveRules', [payload])) as { ok: boolean; message: string };
+      if (!d?.ok) {
+        msg.error(d?.message || '保存失败');
+        saveHint.textContent = '保存失败';
+        return;
+      }
+      await load(true, true);
+      msg.info(silent ? '已自动保存' : d.message);
+      saveHint.textContent = '已保存';
+      saveHint.style.opacity = '.5';
+    } finally {
+      saving = false;
+      if (pendingSave) {
+        pendingSave = false;
+        void save(true);
+      }
+    }
   }
 
   async function runNow(): Promise<void> {
     const d = (await run('runNow')) as { ok: boolean; message: string };
     if (d?.ok) msg.info(d.message);
     else msg.error(d?.message || '执行失败');
-    await load();
+    await load(true, true);
   }
 
-  void load();
+  void load(false);
 
   fixScheme(wrap);
   setTimeout(() => fixScheme(wrap), 50);

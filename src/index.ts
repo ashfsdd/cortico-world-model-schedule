@@ -12,12 +12,14 @@
  *   - 幂等：目标状态已经是那样就不写盘，所以「启动对齐」可以每次启动都跑。
  *   - 收敛：Coo 启动时把最近 24 小时的状态任务合成「当前应有状态」只应用一次，
  *     不会出现「先开语音再关语音」这种白折腾；launch/kill 这类一次性动作不重放。
- *   - 开机任务：单条规则写 onStart:true，不管几点，Coo 一启动就执行（含 launch/kill）。
+ *   - 开机任务：单条规则写 onStart:true，Coo 一启动就执行；但不得覆盖当天已生效的定时状态，
+ *     可选 onStartPolicy:"daily"（每个自然日只跑一次）。
  *   - 不崩：任何一步失败只记错，不抛到宿主；下一轮照常检查。
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { modelScheduleConfigGroup, MODEL_SCHEDULE_DEFAULTS } from './config.ts';
 
 const API = 'http://127.0.0.1:17788';
@@ -42,6 +44,8 @@ type Rule = {
   worlds?: Record<string, boolean>;
   /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
   onStart?: boolean;
+  /** 开机执行策略：always=每次启动都跑；daily=每个自然日只跑一次（默认 always） */
+  onStartPolicy?: 'always' | 'daily';
 };
 
 /** 规则的 context 里可能写的是别的供应商；面板只展示一个数字，取第一个即可 */
@@ -65,6 +69,25 @@ function ymd(d: Date): string {
 function minutesOf(at: string): number {
   const [h, m] = String(at).split(':').map(Number);
   return h * 60 + m;
+}
+
+/** 开机执行「每天一次」的记账文件：只存上次执行的日期，不进 config */
+function startupStatePath(): string {
+  const root = process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
+  return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'startup-state.json');
+}
+
+/** 规则指纹：改了内容就算一条新规则，允许当天重新执行 */
+function ruleKey(r: Rule): string {
+  return [
+    r.at || '',
+    r.provider || '',
+    JSON.stringify(r.context || {}),
+    JSON.stringify(r.set || {}),
+    JSON.stringify(r.worlds || {}),
+    JSON.stringify(r.launch || []),
+    JSON.stringify(r.kill || []),
+  ].join('|');
 }
 
 /** 有没有「状态类」动作（能被启动对齐收敛的那种） */
@@ -203,6 +226,7 @@ export class ModelScheduleWorld {
         mode: String((r.set && (r.set as any)['worlds.qqbot.receiveMode']) ?? ''),
         enabled: r.enabled !== false,
         onStart: r.onStart === true,
+        onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
         worlds: r.worlds || {},
         // 面板不编辑、但要原样带回的字段
         extra: {
@@ -310,6 +334,8 @@ export class ModelScheduleWorld {
         rule.enabled = r?.enabled !== false;
         if (r?.onStart === true) rule.onStart = true;
         else delete rule.onStart;
+        if (r?.onStart === true && r?.onStartPolicy === 'daily') rule.onStartPolicy = 'daily';
+        else delete rule.onStartPolicy;
         // extra 是面板原样带回来的 launch/kill：以它为准，缺了就删，
         // 避免「删掉启动动作后保存，旧的 launch 又被 prev 带回来」
         const ex = r?.extra;
@@ -400,6 +426,9 @@ export class ModelScheduleWorld {
       if (r.onStart !== undefined && typeof r.onStart !== 'boolean') {
         issues.push(`第 ${n} 条的 onStart 应该是 true/false`);
       }
+      if (r.onStartPolicy !== undefined && r.onStartPolicy !== 'always' && r.onStartPolicy !== 'daily') {
+        issues.push(`第 ${n} 条的 onStartPolicy 只能是 "always" 或 "daily"`);
+      }
       if (r.worlds !== undefined) {
         const okWorlds = r.worlds && typeof r.worlds === 'object' && !Array.isArray(r.worlds)
           && Object.values(r.worlds).every((v: any) => typeof v === 'boolean');
@@ -421,6 +450,7 @@ export class ModelScheduleWorld {
           ? Object.fromEntries(Object.entries(r.worlds).map(([k, v]) => [String(k), v === true]))
           : {},
         onStart: r.onStart === true,
+        onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
       });
     });
     return { rules, issues };
@@ -503,13 +533,95 @@ export class ModelScheduleWorld {
     return { rule, from };
   }
 
+  // ── 开机执行策略（2026-11-29）─────────────────────────────
+
+  /** 读取「每天一次」的记账：{ 规则指纹: "YYYY-MM-DD" } */
+  private loadStartState(): Record<string, string> {
+    try {
+      const raw = JSON.parse(readFileSync(startupStatePath(), 'utf8')) as any;
+      return raw && raw.last && typeof raw.last === 'object' ? raw.last : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveStartState(last: Record<string, string>): void {
+    try {
+      const p = startupStatePath();
+      mkdirSync(dirname(p), { recursive: true });
+      writeFileSync(p, JSON.stringify({ last }, null, 2), 'utf8');
+    } catch (e: any) {
+      this.log(`开机记账写入失败：${String(e?.message || e).slice(0, 60)}`);
+    }
+  }
+
+  private hasAnyAction(r: Rule): boolean {
+    return Boolean(
+      r.provider
+      || Object.keys(r.context || {}).length
+      || Object.keys(r.set || {}).length
+      || Object.keys(r.worlds || {}).length
+      || (r.launch || []).length
+      || (r.kill || []).length
+      || (r.restart || []).length,
+    );
+  }
+
   /**
-   * 启动对齐（2026-11-28 重做）。
+   * 开机任务不得覆盖「当天已经生效的定时状态」。
+   *
+   * 典型场景：06:00 开语音 + 20:00 关语音。晚上重启 Coo 时，如果 onStart 无条件执行，
+   * 会先把语音拉起来（5GB），和 20:00 的关闭冲突。这里把冲突的字段剔掉：
+   * 定时状态说「关」，开机任务就不能说「开」；一次性动作（launch/kill）不受影响。
+   */
+  private guardOnStart(r: Rule, merged?: Rule): { rule: Rule; skipped: string[] } {
+    const out: Rule = {
+      at: r.at,
+      context: {},
+      set: {},
+      worlds: {},
+      restart: [...(r.restart || [])],
+      launch: [...(r.launch || [])],
+      kill: [...(r.kill || [])],
+      killForce: r.killForce === true,
+      enabled: true,
+      onStart: false,
+    };
+    const skipped: string[] = [];
+
+    if (r.provider) {
+      if (!merged?.provider || merged.provider === r.provider) out.provider = r.provider;
+      else skipped.push(`模型 ${r.provider}（当天应为 ${merged.provider}）`);
+    }
+    for (const [k, v] of Object.entries(r.context || {})) {
+      const m = merged?.context?.[k];
+      if (m === undefined || Number(m) === Number(v)) out.context![k] = v;
+      else skipped.push(`窗口 ${k}=${v}（当天应为 ${m}）`);
+    }
+    for (const [k, v] of Object.entries(r.set || {})) {
+      const has = merged?.set && Object.prototype.hasOwnProperty.call(merged.set, k);
+      if (!has || JSON.stringify(merged!.set![k]) === JSON.stringify(v)) out.set![k] = v;
+      else skipped.push(`配置 ${k}`);
+    }
+    for (const [id, on] of Object.entries(r.worlds || {})) {
+      const has = merged?.worlds && Object.prototype.hasOwnProperty.call(merged.worlds, id);
+      if (!has || merged!.worlds![id] === on) out.worlds![id] = on;
+      else skipped.push(`插件 ${id}（当天应为${merged!.worlds![id] ? '开' : '关'}）`);
+    }
+
+    // set 被全部剔掉时，不要为了一个没改成的配置去重启插件
+    if (r.set && Object.keys(r.set).length && !Object.keys(out.set || {}).length) out.restart = [];
+    return { rule: out, skipped };
+  }
+
+  /**
+   * 启动对齐（2026-11-29 再修）。
    *
    * 以前只跑「当天最近一条」，所以 08:00 开机只切模型，06:00 的开语音被跳过，
    * 表现为「开机后语音包没开」。现在分两步：
    *   ① 状态对齐：最近 24 小时的状态任务合并成一份，应用一次（语音该开就开、该关就关）
-   *   ② 开机任务：onStart:true 的任务逐条执行，含 launch/kill，不管几点
+   *   ② 开机任务：onStart:true 的任务逐条执行（含 launch/kill），但会剔掉与当天定时状态冲突的字段；
+ *      onStartPolicy:"daily" 时每个自然日只跑一次
    * 返回是否真的做了事，面板「立即对齐」直接用它的结果。
    */
   private async alignStartup(reason: string): Promise<boolean> {
@@ -529,10 +641,30 @@ export class ModelScheduleWorld {
     }
 
     const boot = rules.filter((r) => r.onStart === true);
+    const state = this.loadStartState();
+    const today = ymd(new Date());
+    let stateDirty = false;
     for (const r of boot) {
-      await this.applyRule(r, `${reason}·开机 ${r.at}`);
+      const key = ruleKey(r);
+      const policy = r.onStartPolicy === 'daily' ? 'daily' : 'always';
+      if (policy === 'daily' && state[key] === today) {
+        this.log(`开机 ${r.at} 跳过：今天已执行过（每天一次）`);
+        continue;
+      }
+      const g = this.guardOnStart(r, merged?.rule);
+      if (g.skipped.length) this.log(`开机 ${r.at} 不覆盖当前定时状态：${g.skipped.join('、')}`);
+      if (!this.hasAnyAction(g.rule)) {
+        this.log(`开机 ${r.at} 与当前定时状态一致，不用再执行`);
+        continue;
+      }
+      await this.applyRule(g.rule, `${reason}·开机 ${r.at}`);
       did = true;
+      if (policy === 'daily') {
+        state[key] = today;
+        stateDirty = true;
+      }
     }
+    if (stateDirty) this.saveStartState(state);
     if (!did) this.log(`${reason}：没有需要对齐的状态任务`);
     return did;
   }
