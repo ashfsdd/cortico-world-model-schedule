@@ -99,3 +99,36 @@ test('校验：set 类型不对会提示，但规则仍保留', () => {
   assert.match(r.issues[0], /set 应该是对象/);
   assert.equal(r.rules.length, 1);
 });
+
+// ── 应用开关（2026-11-28 加）──────────────────────────────────
+
+test('校验：launch/kill 支持字符串与数组', () => {
+  const r = validate('[{"at":"09:00","launch":"C:/app/wps.exe","kill":["wps.exe"]}]');
+  assert.equal(r.issues.length, 0);
+  assert.deepEqual(r.rules[0].launch, ['C:/app/wps.exe']);
+  assert.deepEqual(r.rules[0].kill, ['wps.exe']);
+});
+
+test('校验：launch 写成数字会提示', () => {
+  const r = validate('[{"at":"09:00","launch":123}]');
+  assert.match(r.issues[0], /launch 应该是字符串或字符串数组/);
+});
+
+test('校验：enabled 默认 true，可显式关闭', () => {
+  const on = validate('[{"at":"09:00"}]');
+  assert.equal(on.rules[0].enabled, true);
+  const off = validate('[{"at":"09:00","enabled":false}]');
+  assert.equal(off.rules[0].enabled, false);
+});
+
+test('校验：enabled 不是布尔会提示', () => {
+  const r = validate('[{"at":"09:00","enabled":"yes"}]');
+  assert.match(r.issues[0], /enabled 应该是 true\/false/);
+});
+
+test('启动：路径不存在时直接报错，不弹窗', async () => {
+  const w = new ModelScheduleWorld({ cfg: {} }) as any;
+  const out = await w.launchApps(['C://no//such//nowhere.exe']);
+  assert.equal(out.length, 1);
+  assert.match(out[0], /路径不存在/);
+});

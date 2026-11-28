@@ -10,6 +10,9 @@
  *   - 兜底：Coo 启动时按「最近一次应该执行的时刻」对齐（含跨零点回退到昨天）。
  *   - 不崩：任何一步失败只记错，不抛到宿主；下一轮照常检查。
  */
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { modelScheduleConfigGroup, MODEL_SCHEDULE_DEFAULTS } from './config.ts';
 
 const API = 'http://127.0.0.1:17788';
@@ -22,6 +25,14 @@ type Rule = {
   set?: Record<string, unknown>;
   /** 改完要重启的 world（配置项多半要重启才读），如 ["qqbot"] */
   restart?: string[];
+  /** 到点启动的应用：绝对路径 / .lnk / `appsfolder:<AppID>` / 已注册的别名 */
+  launch?: string[];
+  /** 到点关闭的进程名（默认优雅关闭，不带 /F），如 ["wps.exe"] */
+  kill?: string[];
+  /** 关进程时强制结束（默认 false：先请求关闭，让文字处理软件有机会提示保存） */
+  killForce?: boolean;
+  /** 单条规则开关，默认 true；false = 完全不执行（写错也不打扰） */
+  enabled?: boolean;
 };
 
 /** 规则的 context 里可能写的是别的供应商；面板只展示一个数字，取第一个即可 */
@@ -272,12 +283,27 @@ export class ModelScheduleWorld {
       if (r.restart !== undefined && !Array.isArray(r.restart)) {
         issues.push(`第 ${n} 条的 restart 应该是数组（如 ["qqbot"]）`);
       }
+      for (const key of ['launch', 'kill'] as const) {
+        const v = r[key];
+        if (v === undefined) continue;
+        const ok = typeof v === 'string' || (Array.isArray(v) && v.every((x: any) => typeof x === 'string'));
+        if (!ok) issues.push(`第 ${n} 条的 ${key} 应该是字符串或字符串数组（如 ["wps.exe"]）`);
+      }
+      if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
+        issues.push(`第 ${n} 条的 enabled 应该是 true/false`);
+      }
+      const asList = (v: any): string[] =>
+        typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x: any) => String(x)) : [];
       rules.push({
         at,
         provider: r.provider ? String(r.provider) : '',
         context: (r.context && typeof r.context === 'object' && !Array.isArray(r.context)) ? r.context : {},
         set: (r.set && typeof r.set === 'object' && !Array.isArray(r.set)) ? r.set : {},
         restart: Array.isArray(r.restart) ? r.restart.map((x: any) => String(x)) : [],
+        launch: asList(r.launch).filter(Boolean),
+        kill: asList(r.kill).filter(Boolean),
+        killForce: r.killForce === true,
+        enabled: r.enabled !== false,
       });
     });
     return { rules, issues };
@@ -309,6 +335,7 @@ export class ModelScheduleWorld {
       const rules = this.parseRules(cfg);
       for (let i = 0; i < rules.length; i++) {
         const r = rules[i];
+        if (r.enabled === false) continue;
         const [rh, rm] = String(r.at).split(':').map(Number);
         const ruleMin = rh * 60 + rm;
         // ⚠️ 以前用的是 r.at === cur（严格相等），只有「那一分钟」能触发。
@@ -412,6 +439,13 @@ export class ModelScheduleWorld {
       } else if (rule.restart && rule.restart.length) {
         parts.push('无需重启(值没变)');
       }
+      // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
+      if (rule.kill && rule.kill.length) {
+        parts.push(...(await this.killApps(rule.kill, rule.killForce === true)));
+      }
+      if (rule.launch && rule.launch.length) {
+        parts.push(...(await this.launchApps(rule.launch)));
+      }
       this.lastResult = parts.join(' · ') || '无事可做';
       this.lastRule = `${reason}${rule.at ? ` @${rule.at}` : ''}`;
       this.lastRunAt = new Date().toISOString();
@@ -432,6 +466,77 @@ export class ModelScheduleWorld {
    * 看哪个面板的 schema.properties 里有这个 key，就投给那个面板。
    * 这样不用猜「worlds.qqbot.xxx 属于哪个 group」，也不会写进没有 schema 的野字段。
    */
+  /**
+   * 启动应用（2026-11-28 加）。
+   *
+   * 支持四种写法：
+   *   绝对路径（C:////...////wps.exe）、快捷方式 .lnk、`appsfolder:<AppID>`（应用商店版）、
+   *   已注册别名（如 `winword`，交给 cmd 的 start 解析）。
+   * 用 detached 启动，不等它退出，也不占用 Coo 的进程。
+   */
+  private async launchApps(items: string[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const raw of items) {
+      const target = String(raw || '').trim();
+      if (!target) continue;
+      try {
+        if (target.toLowerCase().startsWith('appsfolder:')) {
+          const id = target.slice('appsfolder:'.length).trim();
+          if (!id) { out.push('启动失败(appsfolder 为空)'); continue; }
+          spawn('explorer.exe', [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }).unref();
+          out.push(`启动 ${id}`);
+          continue;
+        }
+        if (/^[a-zA-Z]:[\\/]/.test(target) && !existsSync(target)) {
+          out.push(`启动 ${basename(target)} 失败(路径不存在)`);
+          continue;
+        }
+        if (process.platform === 'win32') {
+          // start 的第一个参数是窗口标题；给空串，避免带空格的路径被当成标题
+          spawn('cmd', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        } else {
+          spawn(target, [], { detached: true, stdio: 'ignore', shell: true }).unref();
+        }
+        out.push(`启动 ${basename(target)}`);
+      } catch (e: any) {
+        out.push(`启动 ${target} 失败(${String(e?.message || e).slice(0, 40)})`);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 关闭进程（2026-11-28 加）。
+   *
+   * 默认**优雅关闭**：taskkill 不带 /F，会先给窗口发关闭消息，
+   * 文字处理软件有机会弹「是否保存」。要强杀就在规则里写 killForce: true。
+   * 退出码约定：0 = 已发送关闭；128 = 进程本来就没在跑。
+   */
+  private async killApps(names: string[], force: boolean): Promise<string[]> {
+    const out: string[] = [];
+    for (const raw of names) {
+      const name = String(raw || '').trim();
+      if (!name) continue;
+      if (process.platform !== 'win32') {
+        out.push(`关闭 ${name} 跳过(仅支持 Windows)`);
+        continue;
+      }
+      const args = ['/IM', name];
+      if (force) args.push('/F');
+      const code = await new Promise<number>((resolve) => {
+        execFile('taskkill', args, { windowsHide: true }, (err: any) => {
+          if (!err) resolve(0);
+          else if (typeof err.code === 'number') resolve(err.code);
+          else resolve(1);
+        });
+      });
+      if (code === 0) out.push(`关闭 ${name}${force ? '(强制)' : ''}`);
+      else if (code === 128) out.push(`${name} 未在运行`);
+      else out.push(`关闭 ${name} 失败(code ${code})`);
+    }
+    return out;
+  }
+
   private async applyConfigSettings(set: Record<string, unknown>): Promise<{ out: string[]; changed: number }> {
     const keys = Object.keys(set);
     if (!keys.length) return { out: [], changed: 0 };

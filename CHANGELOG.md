@@ -2,6 +2,18 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.1.5] - 2026-11-28
+
+### 新增
+- 规则支持 `launch`（到点启动应用）与 `kill`（到点关闭进程）
+  - 启动支持绝对路径 / `.lnk` / `appsfolder:<AppID>` / 注册别名
+  - 关闭默认优雅（不带 `/F`），文字处理软件有机会提示保存；`killForce: true` 可强杀
+- 规则支持 `enabled`（单条开关，默认 true），先写规则不启用也不会执行
+- README 与配置面板说明补这三个字段
+
+### 测试
+- 12 → 17（新增 launch/kill 类型校验、enabled 默认值、路径不存在时的安全失败）
+
 ## [0.1.4] - 2026-11-28
 
 ### 修复
