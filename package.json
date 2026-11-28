@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Cortico World: 按时间自动切换模型供应商、上下文窗口与任意配置项（零 token）",
   "type": "module",
   "main": "./src/index.ts",

@@ -33,6 +33,8 @@ type Rule = {
   killForce?: boolean;
   /** 单条规则开关，默认 true；false = 完全不执行（写错也不打扰） */
   enabled?: boolean;
+  /** 到点开关 Coo 的 World 插件：{ "gpt-sovits": false, "singer": false }，true=启用 */
+  worlds?: Record<string, boolean>;
 };
 
 /** 规则的 context 里可能写的是别的供应商；面板只展示一个数字，取第一个即可 */
@@ -292,6 +294,11 @@ export class ModelScheduleWorld {
       if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
         issues.push(`第 ${n} 条的 enabled 应该是 true/false`);
       }
+      if (r.worlds !== undefined) {
+        const okWorlds = r.worlds && typeof r.worlds === 'object' && !Array.isArray(r.worlds)
+          && Object.values(r.worlds).every((v: any) => typeof v === 'boolean');
+        if (!okWorlds) issues.push(`第 ${n} 条的 worlds 应该是对象且值都是 true/false（如 {"gpt-sovits":false}）`);
+      }
       const asList = (v: any): string[] =>
         typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x: any) => String(x)) : [];
       rules.push({
@@ -304,6 +311,9 @@ export class ModelScheduleWorld {
         kill: asList(r.kill).filter(Boolean),
         killForce: r.killForce === true,
         enabled: r.enabled !== false,
+        worlds: (r.worlds && typeof r.worlds === 'object' && !Array.isArray(r.worlds))
+          ? Object.fromEntries(Object.entries(r.worlds).map(([k, v]) => [String(k), v === true]))
+          : {},
       });
     });
     return { rules, issues };
@@ -439,6 +449,10 @@ export class ModelScheduleWorld {
       } else if (rule.restart && rule.restart.length) {
         parts.push('无需重启(值没变)');
       }
+      // World 插件开关：到点启用/停用（语音包这类吃内存的，按需开关）
+      if (rule.worlds && Object.keys(rule.worlds).length) {
+        parts.push(...(await this.setWorlds(rule.worlds)));
+      }
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
       if (rule.kill && rule.kill.length) {
         parts.push(...(await this.killApps(rule.kill, rule.killForce === true)));
@@ -466,6 +480,32 @@ export class ModelScheduleWorld {
    * 看哪个面板的 schema.properties 里有这个 key，就投给那个面板。
    * 这样不用猜「worlds.qqbot.xxx 属于哪个 group」，也不会写进没有 schema 的野字段。
    */
+  /**
+   * 开关 World 插件（2026-11-28 加）。
+   *
+   * 走 Coo 自己的 `/api/worlds/activation`：true 会真正加载插件（语音包要占内存/显存），
+   * false 会卸载。先读 `/api/worlds` 比对状态，已经是目标状态就不发请求（幂等）。
+   * 找不到的 id 只记日志，不中断同一规则里的其他开关。
+   */
+  private async setWorlds(want: Record<string, boolean>): Promise<string[]> {
+    const out: string[] = [];
+    let status = new Map<string, string>();
+    try {
+      const d = await this.get('/api/worlds');
+      for (const w of (d?.worlds ?? []) as any[]) status.set(String(w?.id ?? ''), String(w?.status ?? ''));
+    } catch (e: any) {
+      return [`读取插件状态失败(${String(e?.message || e).slice(0, 40)})`];
+    }
+    for (const [id, on] of Object.entries(want)) {
+      const cur = status.get(id);
+      if (cur === undefined) { out.push(`${id} 不存在`); continue; }
+      if ((cur === 'active') === on) { out.push(`${id} 已是${on ? '开启' : '关闭'}`); continue; }
+      const st = await this.post('/api/worlds/activation', { id, enabled: on });
+      out.push(st.ok ? `${id} ${on ? '开启' : '关闭'}` : `${id} 切换失败(${st.status})`);
+    }
+    return out;
+  }
+
   /**
    * 启动应用（2026-11-28 加）。
    *

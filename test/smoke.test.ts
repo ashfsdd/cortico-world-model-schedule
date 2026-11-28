@@ -132,3 +132,28 @@ test('启动：路径不存在时直接报错，不弹窗', async () => {
   assert.equal(out.length, 1);
   assert.match(out[0], /路径不存在/);
 });
+
+// ── World 插件开关（2026-11-28 加）────────────────────────────
+
+test('校验：worlds 接受 id→布尔', () => {
+  const r = validate('[{"at":"09:00","worlds":{"gpt-sovits":false,"singer":false}}]');
+  assert.equal(r.issues.length, 0);
+  assert.deepEqual(r.rules[0].worlds, { 'gpt-sovits': false, singer: false });
+});
+
+test('校验：worlds 值不是布尔会提示', () => {
+  const r = validate('[{"at":"09:00","worlds":{"gpt-sovits":"off"}}]');
+  assert.match(r.issues[0], /worlds 应该是对象/);
+});
+
+test('开关：已是目标状态不重复调用，未知 id 只记录', async () => {
+  const w = new ModelScheduleWorld({ cfg: {} }) as any;
+  w.get = async () => ({ worlds: [{ id: 'a', status: 'active' }, { id: 'b', status: 'inactive' }] });
+  const calls: any[] = [];
+  w.post = async (p: string, body: any) => { calls.push([p, body]); return { ok: true, status: 200, text: '' }; };
+  const out = await w.setWorlds({ a: true, b: true, nope: true });
+  assert.equal(calls.length, 1, '只有 b 需要切换');
+  assert.deepEqual(calls[0], ['/api/worlds/activation', { id: 'b', enabled: true }]);
+  assert.ok(out.some((x: string) => x.includes('a 已是开启')));
+  assert.ok(out.some((x: string) => x.includes('nope 不存在')));
+});
