@@ -1,183 +1,157 @@
-# 模型分时调度（cortico-world-model-schedule）
+# 定时管家（cortico-world-model-schedule）
 
-按时间自动切换 Coo 的模型供应商与上下文窗口（contextWindow：一次能记住多少对话，越小越省 token）。
+按时刻自动执行一组「状态任务」：切模型、调上下文窗口、改群消息接收、开关 World 插件、启停应用。
+全部走 Coo 自己的本地接口，**零 token**（不注入提示词、不提供工具）。
 
-## 为什么
+> **名字说明（2026-11-28）**：显示名从「模型分时调度」改为「定时管家」，
+> 因为它早就不只切模型了。内部 id 与包名仍是 `model-schedule` / `cortico-world-model-schedule`——
+> 这样老配置、老任务表不会失联。搜插件时搜「定时管家」即可。
 
-- **深夜**：换到便宜的低峰供应商 + 群消息改成「只 @ 才回」，省 token
-- **早上**：换回主力供应商
-- **晚间**：群消息全实时，能主动接话
+## 能做什么
 
-供应商名按你自己环境填（`GET /api/providers` 能查）。**示例不写死具体名字**，因为不同人接的供应商不一样。
+| 动作 | 字段 | 例子 |
+| :-- | :-- | :-- |
+| 切换模型供应商 | `provider` | `"qianfan"` |
+| 调上下文窗口 | `context` | `{"qianfan": 131072}` |
+| 改任意配置项 | `set` | `{"worlds.qqbot.receiveMode": "hybrid"}` |
+| 改完重启插件 | `restart` | `["qqbot"]` |
+| 开关 World 插件 | `worlds` | `{"gpt-sovits": true}` |
+| 启动 / 关闭应用 | `launch` / `kill` | `["C:/app/wps.exe"]` / `["wps.exe"]` |
+| 开机就执行 | `onStart` | `true` |
+
+## 安装
+
+- **插件市场**：搜「定时管家」安装，然后在「World 总览」启用；
+- **离线安装**：解压到 `Coo 安装目录\data\extensions\node_modules\cortico-world-model-schedule\`，再启用；
+- 升级换版本后**重启 Coo**：面板资源路径带版本号，不重启会继续加载旧面板。
 
 ## 首次配置清单（必做）
 
 > 装完不配，它不会做任何事。
 
-### 1. 打开开关
-
 | 配置 | 填什么 | 不填会怎样 |
 | :-- | :-- | :-- |
-| `enabled` | `true` | 插件加载但完全不动 |
-
-### 2. 写规则表
-
-| 配置 | 填什么 | 不填会怎样 |
-| :-- | :-- | :-- |
-| `rulesJson` | JSON 数组，每条有 `at`（时刻 HH:MM）和可选的 `provider` / `context` | 空数组 = 不调度 |
+| `启用定时管家` | 勾上 | 插件加载但完全不动 |
+| 任务表 | 至少一条有动作的任务 | 空数组 = 不调度 |
 
 **最小可用示例**（凌晨降窗 + 早上切回）：
 
 ```json
 [
-  { "at": "02:00", "provider": "qianfan-tp", "context": { "qianfan-tp": 131072 } },
+  { "at": "02:00", "provider": "qianfan", "context": { "qianfan": 131072 } },
   { "at": "08:00", "provider": "beichen", "context": { "beichen": 131072 } }
 ]
 ```
 
-### 3. 确认供应商名字对
+`provider` 必须是真实存在的供应商名（`GET http://127.0.0.1:17788/api/providers` 能看到）。
+填错只会记一条日志并跳过这条，不影响 Coo 运行。
 
-`provider` 必须是 `GET http://127.0.0.1:17788/api/providers` 里真实存在的名字。
+## Coo 启动时会做什么（0.3.0 重做）
 
-**填错了会怎样**：插件记一条日志然后跳过这条规则，不影响 Coo 运行。
+启动行为分两层，互不冲突：
 
-### 4. 两个可选开关
+| 层 | 什么时候跑 | 跑什么 | 典型用途 |
+| :-- | :-- | :-- | :-- |
+| **启动对齐** | 每次 Coo 启动，等 3 秒 | 把最近 24 小时的状态任务**合成一份**当前应有状态，只应用一次 | 早上开机自动开语音包；晚上开机保持关闭 |
+| **开机执行** | 紧接在启动对齐之后 | 所有 `onStart: true` 的任务逐条执行（含启动/关闭应用） | 开机必开某个软件 |
 
-| 配置 | 默认 | 说明 |
-| :-- | :-- | :-- |
-| `checkSec` | 30 | 多久检查一次（秒） |
-| `catchUpOnStart` | true | Coo 启动时补执行「错过的最近一次」 |
+为什么「合成一份」而不是逐条重放：
 
-### 配完自检
+- 06:00 开语音、21:00 关语音，如果按顺序放一遍，**半夜启动会先加载 5 GB 语音模型再立刻卸载**；
+- 合成后只应用最终状态，等于零折腾；
+- `launch` / `kill` 是**一次性动作**，不参与启动对齐，避免每次开机把软件又开一遍。
 
-1. 看 Coo 日志有没有 `model-schedule` 的「已应用规则」记录
-2. 把某条规则设成 1 分钟后，等它触发，看模型是否真的切了
+举例（假设任务表是 06:00 开语音、08:00 切模型、21:00 关语音、22:00 切模型）：
 
----
+| 你几点开机 | 结果 |
+| :-- | :-- |
+| 08:30 | 语音**开**（06:00 那条生效）、模型 = 08:00 那条 |
+| 23:00 | 语音**关**（21:00 那条生效）、模型 = 22:00 那条 |
+| 06:30 | 语音**开**、模型 = 昨天 22:00 那条 |
 
-## 规则怎么写
+想让某条任务「不管几点，开机必跑」，在面板里勾上它的 **开机执行**（JSON 写 `"onStart": true`）。
 
-每条规则是个对象，**只有 `at` 必填**，其余都可选：
+关掉「启动时对齐」这个开关，就退回旧行为（启动时不动任何东西，只等下一个时刻）。
+
+## 面板怎么用（0.3.0 重构）
+
+打开：World 扩展 → 定时管家 → 任务与记录。
+
+- **顶部三块**：当前模型 / 下一次任务 / 上次执行结果，扫一眼就知道现状；
+- **任务卡默认只显示已配置的动作**：`切 qianfan`、`窗口 131072`、`开 语音合成`……
+  没配的动作不会显示「不改」「不切换」这种噪音；
+- **点任务卡展开编辑**：时间、启用、开机执行、四类动作（切模型 / 窗口 / 群消息 / 插件启停）；
+- **已停用的任务折叠**在「已停用 N 条」里，不占视线；
+- **执行记录默认折叠**，展开才看最近 30 条；
+- 改完点「保存」，30 秒内生效，不用重启 Coo。
+
+## 任务怎么写
+
+每条任务是一个对象，**只有 `at` 必填**，其余都可选：
 
 | 字段 | 作用 | 例子 |
 | :-- | :-- | :-- |
 | `at` | 时刻（必填） | `"22:00"` |
 | `provider` | 切模型供应商 | `"qianfan"` |
 | `context` | 改上下文窗口 | `{"qianfan": 131072}` |
-| `set` | **改任意配置项**（key 写完整路径） | `{"worlds.qqbot.receiveMode": "hybrid"}` |
-| `restart` | **改完重启哪些插件** | `["qqbot"]` |
+| `set` | 改任意配置项（key 写完整路径） | `{"worlds.qqbot.receiveMode": "hybrid"}` |
+| `restart` | 改完重启哪些插件 | `["qqbot"]` |
+| `worlds` | 开关 World 插件 | `{"gpt-sovits": false}` |
+| `launch` | 启动应用 | `["appsfolder:<AppID>"]` |
+| `kill` | 关闭进程（默认优雅，不带 `/F`） | `["wps.exe"]` |
+| `killForce` | 强杀（配合 `kill`） | `true` |
+| `onStart` | Coo 启动就执行这条 | `true` |
+| `enabled` | 单条开关，默认 `true` | `false` |
 
-### 所以它不只切模型
-
-任何「到点改配置 + 重启」的事都能做：
+### 例：白天开语音、晚上关
 
 ```json
 [
-  { "at": "02:00", "provider": "qianfan", "context": { "qianfan": 131072 },
-    "set": { "worlds.qqbot.receiveMode": "hybrid" }, "restart": ["qqbot"] },
-
-  { "at": "20:00", "set": { "worlds.qqbot.receiveMode": "passive" }, "restart": ["qqbot"] },
-
-  { "at": "23:30", "set": { "worlds.live-cue.enabled": false }, "restart": ["live-cue"] }
+  { "at": "06:00", "worlds": { "gpt-sovits": true, "singer": true } },
+  { "at": "21:00", "worlds": { "gpt-sovits": false, "singer": false } }
 ]
 ```
 
-第三条就是「凌晨自动关掉弹幕桥」—— 不用守到那个点。
+`worlds` 走 `/api/worlds/activation`，会**真正加载/卸载**插件；`set` 只改配置标记，不会释放内存。
+语音包这类吃内存的，必须用 `worlds`。
 
 ### 三个注意
 
-- **`set` 的 key 必须是完整配置路径**（`GET /api/config` 里能看到的那个层级）
-- **`restart` 会被跳过的情况**：如果目标状态已经满足，插件不重启（幂等）
-- **同一分钟多条会按顺序执行**，后面的能覆盖前面的
+- `set` 的 key 必须是完整配置路径（`GET /api/config` 里能看到的层级）
+- 目标状态已满足时，不写盘、不重启（幂等）
+- 同一分钟多条按顺序执行，后面的覆盖前面的
 
-### 在面板里怎么改（0.2.1 起）
+## 两个关键参数
 
-规则表多了两列：
-
-| 列 | 怎么用 |
+| 参数 | 为什么是它 |
 | :-- | :-- |
-| **启用** | 勾上才会执行；不勾 = 留着但当没看见 |
-| **插件** | 点开「插件」→ 每个 World 一个下拉：不改 / 开 / 关。选完点保存 |
+| `contextWindow = 131072` | 系统提示词 + 100 多个工具 schema + 记忆注入 ≈ 7 万 token。压到 40000 会让可用余量比实际占用还小，每轮强制交接（= 失忆）。省 token 要靠缓存和精简工具，不是压窗口 |
+| `checkSec = 30` | 每 30 秒看一次时钟。到点后 90 分钟内都算数，错过还能补，又不会半夜翻出白天的任务 |
 
-> 以前只能手写 `rulesJson`，所以面板里找不到这个选项；0.2.1 起可视化。
+## 开发
 
-## 到点开关插件（2026-11-28 新增）
-
-`worlds` 字段可以直接启停 Coo 的 World 插件（左侧「World 扩展」里那些）：
-
-```json
-[
-  { "at": "09:00", "enabled": false, "worlds": { "gpt-sovits": true, "singer": true } },
-  { "at": "23:30", "enabled": false, "worlds": { "gpt-sovits": false, "singer": false } }
-]
+```bash
+npm install
+npm test                  # 27 个用例
+npm run typecheck
+npm run build:webui       # src/webui/client.ts → dist/webui.js（esbuild）
+npm run prepublish-check  # 脱敏 / 包信息 / README / 版本号
 ```
 
-**为什么用这个而不是 `set`**：
-- `set` 只改配置里的 `enabled` 标记，**不会真的加载/卸载插件**；
-- `worlds` 走 `/api/worlds/activation`，会真正启停（语音包启用才占内存，停用才释放）。
+`npm publish` 时 `prepublishOnly` 会自动跑「自检 + 类型 + 测试」，任一不过就中止。
 
-**三点注意**：
-
-| 项 | 说明 |
-| :-- | :-- |
-| 幂等 | 已是目标状态就不发请求，日志记「已是开启/关闭」 |
-| 找不到的 id | 只记「xxx 不存在」，不影响同一条规则里的其他开关 |
-| 插件 id | 用 `/api/worlds` 里的 `id`（如 `gpt-sovits`、`singer`、`qqbot`），不是显示名 |
-
-## 到点开关应用（2026-11-28 新增）
-
-规则里多了两个字段：`launch`（启动）和 `kill`（关闭）。所以它也能管「文字处理软件」这类桌面程序。
-
-```json
-[
-  { "at": "09:00", "enabled": false,
-    "launch": ["appsfolder:Kingsoft.Office.KPrometheus"] },
-
-  { "at": "23:30", "enabled": false,
-    "kill": ["wps.exe"] }
-]
-```
-
-**四条注意**：
-
-| 项 | 说明 |
-| :-- | :-- |
-| `enabled: false` | 单条规则的总开关。先放着，想用时改成 `true` |
-| 启动写法 | 绝对路径（`C:/.../wps.exe`）、`.lnk`、`appsfolder:<AppID>`（应用商店版）、已注册别名（`winword`） |
-| 关闭是优雅的 | 默认不带 `/F`，会先请求窗口关闭，**文字处理软件有机会提示保存**；要强杀写 `killForce: true` |
-| 进程名 | 是 `wps.exe` / `WINWORD.EXE` 这种，不是窗口标题；不确定就先开一次，用任务管理器看 |
-
-**打开某个文档**也能写：`launch: ["D:/文档/稿子.docx"]` —— 会交给系统默认程序打开。
-
-## 三个特性
-
-1. **幂等**：目标状态已经满足就不写盘、不重启，重复跑无副作用
-2. **启动补漏**：Coo 启动时按「最近一次应该执行的时刻」对齐，跨零点会回退到昨天的规则
-3. **不崩**：任何一步失败只记日志，不影响 Coo 主进程
+> 面板改完必须 `build:webui`；只改 `src/` 不会更新 `dist/webui.js`。
+> 装到 Coo 后，面板资源路径带版本号，换版本要重启 Coo 才会加载新文件。
 
 ## 依赖
 
-只调 Coo 自己的 HTTP 接口（`127.0.0.1:17788`），不依赖任何外部服务。
+只调 Coo 自己的 HTTP 接口（`127.0.0.1:17788`），不依赖外部服务。
 
 - 切供应商：`POST /api/providers/<name>/activate`
-- 改窗口：`GET /api/providers/<name>` 拿 revision → `POST /api/providers/<name>/save`（乐观锁，409 自动重试 3 次）
+- 改窗口：`GET /api/providers/<name>` 拿 revision → `POST /api/providers/<name>/save`（409 自动重试 3 次）
+- 开关插件：`POST /api/worlds/activation`
+- 改配置：`POST /api/config`
 
-## 零 token
+## 许可
 
-不注入环境提示词、不提供工具 —— 不占她的上下文。
-
-## 测试
-
-```bash
-npm test
-```
-
-覆盖 5 项（只测实际在用的路径，不测定时器本身）：
-
-- 默认规则至少 4 条、时间格式合法
-- 规则按时间递增
-- 每条规则至少有一个动作
-- 默认配置的关键项类型正确
-- `rulesJson` 能被解析且与 `DEFAULT_RULES` 一致
-
-> 本插件共用宿主的 tsx 加载器，所以 `npm test` 里的路径指向 Coo 安装目录；换机器时需要改 `package.json` 的 `scripts.test`。
+MIT

@@ -155,7 +155,7 @@ test('开关：已是目标状态不重复调用，未知 id 只记录', async (
   assert.equal(calls.length, 1, '只有 b 需要切换');
   assert.deepEqual(calls[0], ['/api/worlds/activation', { id: 'b', enabled: true }]);
   assert.ok(out.some((x: string) => x.includes('a 已是开启')));
-  assert.ok(out.some((x: string) => x.includes('nope 不存在')));
+  assert.ok(out.some((x: string) => x.includes('nope 未安装')));
 });
 
 // ── 面板保存不能丢字段（2026-11-28）──────────────────────────
@@ -167,8 +167,8 @@ test('面板保存：保留 launch，写入 worlds/enabled', async () => {
   w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
 
   const r = await w.invokePanel('rules', 'saveRules', [[{
-    at: '06:00', provider: '', window: 0, mode: '', enabled: true,
-    worlds: { 'gpt-sovits': true, singer: true }, extra: {},
+    key: 0, at: '06:00', provider: '', window: 0, mode: '', enabled: true,
+    onStart: false, worlds: { 'gpt-sovits': true, singer: true }, extra: { launch: ['C:/app/wps.exe'] },
   }]]);
   assert.equal(r.ok, true);
   const out = JSON.parse(saved);
@@ -177,4 +177,78 @@ test('面板保存：保留 launch，写入 worlds/enabled', async () => {
   assert.deepEqual(out[0].worlds, { 'gpt-sovits': true, singer: true });
   assert.equal(out[0].enabled, true);
   assert.deepEqual(out[0].launch, ['C:/app/wps.exe']); // 面板没编辑，但不能丢
+});
+
+// ── 开机执行 / 启动对齐（2026-11-28）────────────────────────
+
+test('校验：onStart 接受布尔，写错会提示', () => {
+  const ok = validate('[{"at":"06:00","onStart":true}]');
+  assert.equal(ok.issues.length, 0);
+  assert.equal(ok.rules[0].onStart, true);
+  const bad = validate('[{"at":"06:00","onStart":"yes"}]');
+  assert.match(bad.issues[0], /onStart 应该是 true\/false/);
+});
+
+test('保存：onStart 能写入并回读', async () => {
+  const json = JSON.stringify([{ at: '06:00' }]);
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: json } });
+  let saved = '';
+  w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
+  await w.invokePanel('rules', 'saveRules', [[{
+    key: 0, at: '06:00', provider: '', window: 0, mode: '', enabled: true,
+    onStart: true, worlds: {}, extra: {},
+  }]]);
+  const out = JSON.parse(saved);
+  assert.equal(out[0].onStart, true);
+});
+
+test('保存：删掉第一行不会把 launch 串到第二行', async () => {
+  const json = JSON.stringify([
+    { at: '09:00', launch: ['C:/app/wps.exe'] },
+    { at: '10:00', kill: ['notepad.exe'] },
+  ]);
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: json } });
+  let saved = '';
+  w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
+  await w.invokePanel('rules', 'saveRules', [[
+    { key: 1, at: '10:00', provider: '', window: 0, mode: '', enabled: true, onStart: false, worlds: {}, extra: { kill: ['notepad.exe'] } },
+  ]]);
+  const out = JSON.parse(saved);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].launch, undefined, '第一行的 launch 不该跟过来');
+  assert.deepEqual(out[0].kill, ['notepad.exe']);
+});
+
+test('启动对齐：语音先开后关，只合成最终状态（不会白加载一次）', () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const rules = validate('[{"at":"06:00","worlds":{"gpt-sovits":true,"singer":true}},{"at":"21:00","worlds":{"gpt-sovits":false,"singer":false}}]').rules;
+  const m = w.mergeState(rules);
+  assert.ok(m);
+  assert.deepEqual(m.rule.worlds, { 'gpt-sovits': false, singer: false });
+  assert.deepEqual(m.from, ['06:00', '21:00']);
+});
+
+test('启动对齐：供应商取最晚一条，launch 不参与重放', () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const rules = validate('[{"at":"08:00","provider":"a","launch":["C:/app/wps.exe"]},{"at":"22:00","provider":"b","context":{"b":131072}}]').rules;
+  const m = w.mergeState(rules);
+  assert.equal(m.rule.provider, 'b');
+  assert.equal(m.rule.context.b, 131072);
+  assert.equal(m.rule.launch, undefined, '启动应用是一次性动作，开机对齐不该重放');
+});
+
+test('启动对齐：状态任务 + 开机任务各执行一次', async () => {
+  const json = JSON.stringify([
+    { at: '06:00', worlds: { 'gpt-sovits': true } },
+    { at: '21:00', worlds: { 'gpt-sovits': false } },
+    { at: '09:00', onStart: true, launch: ['C:/app/wps.exe'] },
+  ]);
+  const w: any = new ModelScheduleWorld({ cfg: { enabled: true, rulesJson: json, catchUpOnStart: true } });
+  const calls: string[] = [];
+  w.applyRule = async (_r: any, reason: string) => { calls.push(reason); };
+  const did = await w.alignStartup('启动对齐');
+  assert.equal(did, true);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /状态/);
+  assert.match(calls[1], /开机/);
 });

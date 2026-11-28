@@ -1,13 +1,18 @@
 /**
- * 模型分时调度（cortico-world-model-schedule）
+ * 定时管家（cortico-world-model-schedule）
  *
- * 干两件事，都走 Coo 自己的 HTTP 接口，改完即刻生效、不用重启：
- *   ① 到点切换模型供应商（POST /api/providers/<name>/activate）
- *   ② 到点修改上下文窗口 contextWindow（GET 拿 revision → POST /providers/<name>/save）
+ * 按时刻自动执行一组「状态任务」，全部走 Coo 自己的 HTTP 接口，改完即刻生效：
+ *   ① 切换模型供应商（POST /api/providers/<name>/activate）
+ *   ② 修改上下文窗口 contextWindow（GET 拿 revision → POST /providers/<name>/save）
+ *   ③ 改任意配置项（POST /api/config，key 写完整路径）
+ *   ④ 开关 World 插件（POST /api/worlds/activation，真加载 / 真卸载）
+ *   ⑤ 启停本机应用（launch / kill，一次性动作）
  *
  * 设计要点：
- *   - 幂等：目标状态已经是那样就不写盘，所以「启动补漏」可以每次启动都跑。
- *   - 兜底：Coo 启动时按「最近一次应该执行的时刻」对齐（含跨零点回退到昨天）。
+ *   - 幂等：目标状态已经是那样就不写盘，所以「启动对齐」可以每次启动都跑。
+ *   - 收敛：Coo 启动时把最近 24 小时的状态任务合成「当前应有状态」只应用一次，
+ *     不会出现「先开语音再关语音」这种白折腾；launch/kill 这类一次性动作不重放。
+ *   - 开机任务：单条规则写 onStart:true，不管几点，Coo 一启动就执行（含 launch/kill）。
  *   - 不崩：任何一步失败只记错，不抛到宿主；下一轮照常检查。
  */
 import { execFile, spawn } from 'node:child_process';
@@ -35,6 +40,8 @@ type Rule = {
   enabled?: boolean;
   /** 到点开关 Coo 的 World 插件：{ "gpt-sovits": false, "singer": false }，true=启用 */
   worlds?: Record<string, boolean>;
+  /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
+  onStart?: boolean;
 };
 
 /** 规则的 context 里可能写的是别的供应商；面板只展示一个数字，取第一个即可 */
@@ -55,8 +62,23 @@ function ymd(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function minutesOf(at: string): number {
+  const [h, m] = String(at).split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** 有没有「状态类」动作（能被启动对齐收敛的那种） */
+function hasStateAction(r: Rule): boolean {
+  return Boolean(
+    r.provider
+    || (r.context && Object.keys(r.context).length)
+    || (r.set && Object.keys(r.set).length)
+    || (r.worlds && Object.keys(r.worlds).length),
+  );
+}
+
 export class ModelScheduleWorld {
-  /** World 实例的 id 必须等于定义的 id，否则装配层判 missing */
+  /** World 实例的 id 必须等于定义的 id，否则装配层判 missing。id 不改，老配置才不会失联。 */
   readonly id = 'model-schedule';
 
   private ctx: any;
@@ -101,7 +123,7 @@ export class ModelScheduleWorld {
     return null;
   }
 
-  /** 不给她任何工具：切模型是宿主的事，不该消耗她的上下文 */
+  /** 不给她任何工具：定时执行是宿主的事，不该消耗她的上下文 */
   tools(): any[] {
     return [];
   }
@@ -112,12 +134,13 @@ export class ModelScheduleWorld {
     this.running = true;
     this.schedule();
     void this.refreshActive();
-    if (this.cfg.catchUpOnStart !== false) {
-      // 给宿主 3 秒把 providers 面板初始化完再对齐，避免一启动就撞 409
-      setTimeout(() => { void this.catchUp(); }, 3000);
+    if (this.liveCfg().catchUpOnStart !== false) {
+      // 给宿主 3 秒把 providers / worlds 面板初始化完再对齐，避免一启动就撞 409
+      setTimeout(() => { void this.alignStartup('启动对齐'); }, 3000);
     }
     const r0 = this.parseRules();
-    this.log(`已启动：每 ${this.cfg.checkSec}s 检查一次，规则 ${r0.length} 条（${r0.map((x) => x.at).join('/') || '空'}）`);
+    const boot = r0.filter((x) => x.onStart).length;
+    this.log(`已启动：每 ${this.cfg.checkSec}s 检查一次，任务 ${r0.length} 条（${r0.map((x) => x.at).join('/') || '空'}）${boot ? `，开机任务 ${boot} 条` : ''}`);
   }
 
   async stop(): Promise<void> {
@@ -135,12 +158,12 @@ export class ModelScheduleWorld {
     const rules = this.parseRules(cfg);
     const next = this.nextRule(cfg);
     return {
-      label: '模型分时调度',
+      label: '定时管家',
       lamps: [
         {
-          label: '调度',
+          label: '管家',
           state: this.running && cfg.enabled ? 'online' : 'offline',
-          hint: cfg.enabled ? (this.running ? '运行中' : '未启动') : '已关闭（改设置里勾上「启用分时调度」）',
+          hint: cfg.enabled ? (this.running ? '运行中' : '未启动') : '已关闭（设置里勾上「启用定时管家」）',
         },
         {
           label: '当前模型',
@@ -149,7 +172,7 @@ export class ModelScheduleWorld {
         },
       ],
       badges: [
-        { label: '规则', value: `${rules.length} 条`, tone: 'plain' },
+        { label: '任务', value: `${rules.length} 条`, tone: 'plain' },
         { label: '检查', value: `${cfg.checkSec}s`, tone: 'plain' },
         { label: '下次', value: next ? `${next.rule.at}${next.rule.provider ? ` → ${next.rule.provider}` : ''}` : '—', tone: 'plain' },
       ],
@@ -157,8 +180,8 @@ export class ModelScheduleWorld {
       panels: [
         {
           id: 'rules',
-          title: '规则与记录',
-          description: '上面改规则，下面看执行记录。改完点保存，30 秒内生效，不用重启。',
+          title: '任务与记录',
+          description: '到点自动执行。点任务展开编辑，保存后 30 秒内生效，不用重启。',
           getMethods: ['overview', 'saveRules', 'runNow'],
         },
       ],
@@ -171,12 +194,15 @@ export class ModelScheduleWorld {
 
     if (method === 'overview') {
       await this.refreshActive();
-      const rules = this.parseRules().map((r) => ({
+      const parsed = this.parseRules();
+      const rules = parsed.map((r, i) => ({
+        key: i,
         at: r.at || '',
         provider: r.provider || '',
         window: Number((r.context && (r.context[qianfanKeyFor(r)] ?? Object.values(r.context)[0])) ?? 0) || 0,
         mode: String((r.set && (r.set as any)['worlds.qqbot.receiveMode']) ?? ''),
         enabled: r.enabled !== false,
+        onStart: r.onStart === true,
         worlds: r.worlds || {},
         // 面板不编辑、但要原样带回的字段
         extra: {
@@ -190,10 +216,13 @@ export class ModelScheduleWorld {
         const d = await this.get('/api/worlds');
         const LABELS: Record<string, string> = {
           'gpt-sovits': '语音合成', singer: '唱歌', qqbot: 'QQ 群聊', 'live-cue': '直播弹幕桥',
-          'model-schedule': '模型分时调度', 'bili-ops': 'B站运营', bilibili: 'B站连接',
+          'model-schedule': '定时管家', 'bili-ops': 'B站运营', bilibili: 'B站连接',
           humanlike: '拟人', memory: '记忆', image: '图片工坊', ocr: '屏幕 OCR',
           'diary-recall': '日记回廊', 'filter-paper': '滤纸', 'token-ledger': '钱花在哪',
           'wardrobe-studio': '装扮工作室', presence: '在场', surfing: '上网',
+          'desktop-pet': '桌宠', gaming: '游戏', canvas: '画布', shell: '终端',
+          agenda: '日程', netlingo: '网络用语', figure: '立绘', rvc: '变声', tts: '朗读',
+          biliwhale: 'B站鲸鱼',
         };
         worldList = ((d?.worlds ?? []) as any[])
           .map((w) => ({ id: String(w.id || ''), label: LABELS[String(w.id)] || String(w.id), active: w.status === 'active' }))
@@ -211,28 +240,35 @@ export class ModelScheduleWorld {
         providers = [];
       }
       const next = this.nextRule();
+      const issues = this.validateRules(String(this.liveCfg().rulesJson || '[]')).issues;
       return {
         rules,
         providers,
         active: this.activeProvider,
-        next: next ? `${next.rule.at}${next.rule.provider ? ` → ${next.rule.provider}` : ''}（${next.inMin} 分钟后）` : '—',
+        next: next ? `${next.rule.at}${next.rule.provider ? ` → ${next.rule.provider}` : ''}` : '—',
+        nextInMin: next ? next.inMin : 0,
         items: this.history.slice(-30).reverse(),
         lastRunAt: this.lastRunAt,
         lastResult: this.lastResult,
         enabled: Boolean(this.liveCfg().enabled),
+        running: this.running,
+        issues,
         worlds: worldList,
       };
     }
 
     if (method === 'saveRules') {
       const input = Array.isArray(args?.[0]) ? (args![0] as any[]) : [];
-      // 以现有规则为底按行号合并：面板没编辑的字段（launch/kill/killForce/worlds）不能被保存冲掉
+      // 以现有规则为底按行号合并：面板没编辑的字段（launch/kill/killForce）不能被保存冲掉
       const current = this.parseRules();
       const rules: Rule[] = [];
-      input.forEach((r, i) => {
+      input.forEach((r) => {
         const at = String(r?.at ?? '').trim();
         if (!/^\d{2}:\d{2}$/.test(at)) return;
-        const prev = current[i];
+        // 按面板回传的 key 找原始任务：只按循环下标找的话，删掉前面一行会把
+        // 上一行的 launch/kill 串到这一行（2026-11-28 修）。
+        const key = Number(r?.key);
+        const prev = Number.isInteger(key) && key >= 0 && key < current.length ? current[key] : undefined;
         const rule: Rule = prev
           ? {
               ...prev,
@@ -248,7 +284,7 @@ export class ModelScheduleWorld {
         else delete rule.provider;
         const win = Number(r?.window ?? 0);
         if (Number.isFinite(win) && win > 0) {
-          rule.context = { [provider || 'qianfan']: win };
+          rule.context = { [provider || qianfanKeyFor(rule)]: win };
         } else {
           delete rule.context;
         }
@@ -272,12 +308,18 @@ export class ModelScheduleWorld {
           delete rule.worlds;
         }
         rule.enabled = r?.enabled !== false;
-        // extra 里若显式带回来，以它为准（当前面板只读透传）
+        if (r?.onStart === true) rule.onStart = true;
+        else delete rule.onStart;
+        // extra 是面板原样带回来的 launch/kill：以它为准，缺了就删，
+        // 避免「删掉启动动作后保存，旧的 launch 又被 prev 带回来」
         const ex = r?.extra;
         if (ex && typeof ex === 'object') {
           if (Array.isArray((ex as any).launch) && (ex as any).launch.length) rule.launch = (ex as any).launch.map((x: any) => String(x));
+          else delete rule.launch;
           if (Array.isArray((ex as any).kill) && (ex as any).kill.length) rule.kill = (ex as any).kill.map((x: any) => String(x));
+          else delete rule.kill;
           if ((ex as any).killForce === true) rule.killForce = true;
+          else delete rule.killForce;
         }
         rules.push(rule);
       });
@@ -289,15 +331,13 @@ export class ModelScheduleWorld {
         return { ok: false, message: `写配置失败：${String(e?.message || e).slice(0, 80)}` };
       }
       this.cfg.rulesJson = rulesJson;
-      this.log(`规则已保存：${rules.map((r) => r.at).join('/')}`);
-      return { ok: true, message: `已保存 ${rules.length} 条规则，30 秒内生效` };
+      this.log(`任务已保存：${rules.map((r) => r.at).join('/')}`);
+      return { ok: true, message: `已保存 ${rules.length} 条任务，30 秒内生效` };
     }
 
     if (method === 'runNow') {
-      const rule = this.currentDueRule();
-      if (!rule) return { ok: false, message: '没有可执行的规则' };
-      await this.applyRule(rule, '手动对齐');
-      return { ok: true, message: this.lastResult };
+      const ok = await this.alignStartup('手动对齐');
+      return { ok, message: this.lastResult || '没有可对齐的任务' };
     }
 
     throw new Error(`unknown method: ${method}`);
@@ -357,6 +397,9 @@ export class ModelScheduleWorld {
       if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
         issues.push(`第 ${n} 条的 enabled 应该是 true/false`);
       }
+      if (r.onStart !== undefined && typeof r.onStart !== 'boolean') {
+        issues.push(`第 ${n} 条的 onStart 应该是 true/false`);
+      }
       if (r.worlds !== undefined) {
         const okWorlds = r.worlds && typeof r.worlds === 'object' && !Array.isArray(r.worlds)
           && Object.values(r.worlds).every((v: any) => typeof v === 'boolean');
@@ -377,6 +420,7 @@ export class ModelScheduleWorld {
         worlds: (r.worlds && typeof r.worlds === 'object' && !Array.isArray(r.worlds))
           ? Object.fromEntries(Object.entries(r.worlds).map(([k, v]) => [String(k), v === true]))
           : {},
+        onStart: r.onStart === true,
       });
     });
     return { rules, issues };
@@ -385,7 +429,7 @@ export class ModelScheduleWorld {
   private parseRules(cfg?: Record<string, any>): Rule[] {
     const src = cfg ?? this.liveCfg();
     const { rules, issues } = this.validateRules(String(src.rulesJson || '[]'));
-    if (issues.length) this.log(`规则有 ${issues.length} 个问题：${issues.join('；')}`);
+    if (issues.length) this.log(`任务有 ${issues.length} 个问题：${issues.join('；')}`);
     return rules;
   }
 
@@ -403,14 +447,12 @@ export class ModelScheduleWorld {
         this.firedDay = day;
         this.firedKeys.clear();
       }
-      const cur = hhmm(now);
       const curMin = now.getHours() * 60 + now.getMinutes();
       const rules = this.parseRules(cfg);
       for (let i = 0; i < rules.length; i++) {
         const r = rules[i];
         if (r.enabled === false) continue;
-        const [rh, rm] = String(r.at).split(':').map(Number);
-        const ruleMin = rh * 60 + rm;
+        const ruleMin = minutesOf(String(r.at));
         // ⚠️ 以前用的是 r.at === cur（严格相等），只有「那一分钟」能触发。
         // 实测：22:00 那分钟正好在内核重启，tick 没跑到 → 整晚不切模型，而且面板
         // 还显示「下次 22:00」，看不出已经错过。
@@ -418,7 +460,7 @@ export class ModelScheduleWorld {
         if (!Number.isFinite(ruleMin) || curMin < ruleMin) continue;
         if (curMin - ruleMin > 90) continue;
         // 指纹要包含规则内容：只按「日期#序号」去重的话，改完规则但序号没变会被误判成「已执行过」
-        const key = `${day}#${i}#${r.at}#${r.provider || ''}#${JSON.stringify(r.context || {})}#${JSON.stringify(r.set || {})}#${JSON.stringify(r.restart || [])}`;
+        const key = `${day}#${i}#${r.at}#${r.provider || ''}#${JSON.stringify(r.context || {})}#${JSON.stringify(r.set || {})}#${JSON.stringify(r.restart || [])}#${JSON.stringify(r.worlds || {})}`;
         if (this.firedKeys.has(key)) continue;
         this.firedKeys.add(key);
         await this.applyRule(r, `定时 ${r.at}`);
@@ -432,23 +474,71 @@ export class ModelScheduleWorld {
     }
   }
 
-  /** 今天（或昨天）最近一次应该执行的规则 */
-  private currentDueRule(cfg?: Record<string, any>): Rule | null {
-    const rules = this.parseRules(cfg);
-    const now = new Date();
-    let best: { rule: Rule; t: number } | null = null;
-    for (const r of rules) {
-      const [h, m] = String(r.at).split(':').map(Number);
-      const d = new Date(now);
-      d.setHours(h, m, 0, 0);
-      if (d.getTime() > now.getTime()) d.setDate(d.getDate() - 1);
-      if (!best || d.getTime() > best.t) best = { rule: r, t: d.getTime() };
+  /** 所有任务按「一天中的时刻」排序，用于启动对齐 */
+  private orderedByTime(rules: Rule[]): Rule[] {
+    return [...rules].sort((a, b) => minutesOf(String(a.at)) - minutesOf(String(b.at)));
+  }
+
+  /**
+   * 把最近 24 小时的状态任务合成「当前应有状态」。
+   *
+   * 为什么不是一条条重放：凌晨开语音、晚上关语音，如果按顺序放一遍，
+   * 半夜启动会先加载 5 GB 语音模型再立刻卸载。合成后只应用最终状态，等于零折腾。
+   */
+  private mergeState(rules: Rule[]): { rule: Rule; from: string[] } | null {
+    const ordered = this.orderedByTime(rules.filter((r) => r.enabled !== false && hasStateAction(r)));
+    if (!ordered.length) return null;
+    const rule: Rule = { at: '', context: {}, set: {}, worlds: {}, restart: [] };
+    const from: string[] = [];
+    for (const r of ordered) {
+      if (r.provider) rule.provider = r.provider;
+      if (r.context && Object.keys(r.context).length) Object.assign(rule.context!, r.context);
+      if (r.set && Object.keys(r.set).length) {
+        Object.assign(rule.set!, r.set);
+        for (const w of r.restart || []) if (!rule.restart!.includes(w)) rule.restart!.push(w);
+      }
+      if (r.worlds && Object.keys(r.worlds).length) Object.assign(rule.worlds!, r.worlds);
+      from.push(String(r.at));
     }
-    return best ? best.rule : null;
+    return { rule, from };
+  }
+
+  /**
+   * 启动对齐（2026-11-28 重做）。
+   *
+   * 以前只跑「当天最近一条」，所以 08:00 开机只切模型，06:00 的开语音被跳过，
+   * 表现为「开机后语音包没开」。现在分两步：
+   *   ① 状态对齐：最近 24 小时的状态任务合并成一份，应用一次（语音该开就开、该关就关）
+   *   ② 开机任务：onStart:true 的任务逐条执行，含 launch/kill，不管几点
+   * 返回是否真的做了事，面板「立即对齐」直接用它的结果。
+   */
+  private async alignStartup(reason: string): Promise<boolean> {
+    if (!this.liveCfg().enabled) {
+      this.log('未启用，跳过启动对齐');
+      return false;
+    }
+    const rules = this.parseRules().filter((r) => r.enabled !== false);
+    if (!rules.length) return false;
+    let did = false;
+
+    const merged = this.mergeState(rules);
+    if (merged) {
+      await this.applyRule(merged.rule, `${reason}·状态`);
+      did = true;
+      this.log(`${reason}：按 ${merged.from.join('→')} 合成当前状态`);
+    }
+
+    const boot = rules.filter((r) => r.onStart === true);
+    for (const r of boot) {
+      await this.applyRule(r, `${reason}·开机 ${r.at}`);
+      did = true;
+    }
+    if (!did) this.log(`${reason}：没有需要对齐的状态任务`);
+    return did;
   }
 
   private nextRule(cfg?: Record<string, any>): { rule: Rule; inMin: number } | null {
-    const rules = this.parseRules(cfg);
+    const rules = this.parseRules(cfg).filter((r) => r.enabled !== false);
     if (!rules.length) return null;
     const now = new Date();
     let best: { rule: Rule; t: number } | null = null;
@@ -461,16 +551,6 @@ export class ModelScheduleWorld {
     }
     if (!best) return null;
     return { rule: best.rule, inMin: Math.round((best.t - now.getTime()) / 60000) };
-  }
-
-  private async catchUp(): Promise<void> {
-    if (!this.liveCfg().enabled) {
-      this.log('未启用，跳过启动补漏');
-      return;
-    }
-    const rule = this.currentDueRule();
-    if (!rule) return;
-    await this.applyRule(rule, '启动补漏');
   }
 
   /** 应用一条规则：先切供应商，再改上下文窗口。全程幂等。 */
@@ -561,7 +641,7 @@ export class ModelScheduleWorld {
     }
     for (const [id, on] of Object.entries(want)) {
       const cur = status.get(id);
-      if (cur === undefined) { out.push(`${id} 不存在`); continue; }
+      if (cur === undefined) { out.push(`${id} 未安装`); continue; }
       if ((cur === 'active') === on) { out.push(`${id} 已是${on ? '开启' : '关闭'}`); continue; }
       const st = await this.post('/api/worlds/activation', { id, enabled: on });
       out.push(st.ok ? `${id} ${on ? '开启' : '关闭'}` : `${id} 切换失败(${st.status})`);
@@ -573,7 +653,7 @@ export class ModelScheduleWorld {
    * 启动应用（2026-11-28 加）。
    *
    * 支持四种写法：
-   *   绝对路径（C:////...////wps.exe）、快捷方式 .lnk、`appsfolder:<AppID>`（应用商店版）、
+   *   绝对路径（C:/.../wps.exe）、快捷方式 .lnk、`appsfolder:<AppID>`（应用商店版）、
    *   已注册别名（如 `winword`，交给 cmd 的 start 解析）。
    * 用 detached 启动，不等它退出，也不占用 Coo 的进程。
    */
@@ -764,7 +844,7 @@ export class ModelScheduleWorld {
 
 export const MODEL_SCHEDULE = {
   id: 'model-schedule',
-  label: '模型分时调度',
+  label: '定时管家',
   defaults: () => ({ ...MODEL_SCHEDULE_DEFAULTS }),
   describe: {
     tools: [],
