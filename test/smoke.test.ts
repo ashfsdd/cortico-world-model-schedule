@@ -222,7 +222,7 @@ test('保存：删掉第一行不会把 launch 串到第二行', async () => {
 test('启动对齐：语音先开后关，只合成最终状态（不会白加载一次）', () => {
   const w: any = new ModelScheduleWorld({ cfg: {} });
   const rules = validate('[{"at":"06:00","worlds":{"gpt-sovits":true,"singer":true}},{"at":"21:00","worlds":{"gpt-sovits":false,"singer":false}}]').rules;
-  const m = w.mergeState(rules);
+  const m = w.mergeState(rules, 22 * 60); // 22:00：当天最后一条是 21:00 关语音
   assert.ok(m);
   assert.deepEqual(m.rule.worlds, { 'gpt-sovits': false, singer: false });
   assert.deepEqual(m.from, ['06:00', '21:00']);
@@ -288,7 +288,7 @@ test('保存：onStartPolicy 能写入并在关闭时清掉', async () => {
 test('开机保护：定时状态说关，开机任务不能把它开回来', () => {
   const w: any = new ModelScheduleWorld({ cfg: {} });
   const rules = validate('[{"at":"06:00","worlds":{"gpt-sovits":true}},{"at":"20:00","worlds":{"gpt-sovits":false}}]').rules;
-  const merged = w.mergeState(rules);
+  const merged = w.mergeState(rules, 21 * 60); // 21:00：当天最后一条是 20:00 关语音
   const boot = { at: '06:00', onStart: true, worlds: { 'gpt-sovits': true }, launch: ['C:/app/wps.exe'] };
   const g = w.guardOnStart(boot, merged.rule);
   assert.deepEqual(g.rule.worlds, {});
@@ -306,6 +306,7 @@ test('开机保护：冲突时只对齐状态，不再拉起语音', async () =>
   w.applyRule = async (_r: any, reason: string) => { calls.push(reason); };
   w.loadStartState = () => ({});
   w.saveStartState = () => {};
+  w.nowMinutes = () => 21 * 60; // 21:00：20:00 的「关语音」已生效
   await w.alignStartup('测试');
   assert.equal(calls.length, 1);
   assert.match(calls[0], /状态/);
@@ -326,4 +327,12 @@ test('开机策略：daily 当天只跑一次，第二次跳过', async () => {
   assert.equal(calls.length, 1);
   assert.match(calls[0], /开机/);
   assert.equal(Object.keys(saved).length, 1);
+});
+
+
+test('启动对齐：同一组规则按当前时刻合成（07:00 开语音 / 21:00 关语音）', () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const rules = validate('[{"at":"06:00","worlds":{"gpt-sovits":true}},{"at":"20:00","worlds":{"gpt-sovits":false}}]').rules;
+  assert.deepEqual(w.mergeState(rules, 7 * 60).rule.worlds, { 'gpt-sovits': true });
+  assert.deepEqual(w.mergeState(rules, 21 * 60).rule.worlds, { 'gpt-sovits': false });
 });

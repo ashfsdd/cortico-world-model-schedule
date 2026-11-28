@@ -18,7 +18,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { freemem, homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { modelScheduleConfigGroup, MODEL_SCHEDULE_DEFAULTS } from './config.ts';
 
@@ -515,22 +515,52 @@ export class ModelScheduleWorld {
    * 为什么不是一条条重放：凌晨开语音、晚上关语音，如果按顺序放一遍，
    * 半夜启动会先加载 5 GB 语音模型再立刻卸载。合成后只应用最终状态，等于零折腾。
    */
-  private mergeState(rules: Rule[]): { rule: Rule; from: string[] } | null {
+  /** 当前本地时刻（分钟）；抽成方法方便测试固定时间 */
+  private nowMinutes(): number {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  }
+
+  /**
+   * 合成「当前这一刻应该是什么状态」。
+   *
+   * 2026-11-29 修：以前是把所有规则按 00:00→23:59 顺序合并，最后一条永远赢 ——
+   * 20:00 关语音之后，白天重启也会被判成「语音应为关」。
+   * 现在从「刚过去的那条规则」往回找，每个字段只取最近一次设置：
+   *   07:00 → 06:00 开语音生效；21:00 → 20:00 关语音生效。
+   */
+  private mergeState(rules: Rule[], nowMin?: number): { rule: Rule; from: string[] } | null {
     const ordered = this.orderedByTime(rules.filter((r) => r.enabled !== false && hasStateAction(r)));
     if (!ordered.length) return null;
+    const now = nowMin ?? this.nowMinutes();
+    const toMin = (at: string) => {
+      const [h, m] = String(at || '0:0').split(':').map((x) => Number(x) || 0);
+      return h * 60 + m;
+    };
+    // ago = 这条规则距离现在过去了多久（按 24 小时环）；越小越「近」
+    const timeline = ordered
+      .map((r) => ({ r, ago: ((now - toMin(r.at)) % 1440 + 1440) % 1440 }))
+      .sort((a, b) => a.ago - b.ago);
+
     const rule: Rule = { at: '', context: {}, set: {}, worlds: {}, restart: [] };
     const from: string[] = [];
-    for (const r of ordered) {
-      if (r.provider) rule.provider = r.provider;
-      if (r.context && Object.keys(r.context).length) Object.assign(rule.context!, r.context);
-      if (r.set && Object.keys(r.set).length) {
-        Object.assign(rule.set!, r.set);
+    for (const { r } of timeline) {
+      if (r.provider && !rule.provider) rule.provider = r.provider;
+      for (const [k, v] of Object.entries(r.context || {})) {
+        if (!Object.prototype.hasOwnProperty.call(rule.context, k)) rule.context![k] = v;
+      }
+      for (const [k, v] of Object.entries(r.set || {})) {
+        if (!Object.prototype.hasOwnProperty.call(rule.set, k)) rule.set![k] = v;
+      }
+      for (const [k, v] of Object.entries(r.worlds || {})) {
+        if (!Object.prototype.hasOwnProperty.call(rule.worlds, k)) rule.worlds![k] = v;
+      }
+      if (Object.keys(r.set || {}).length) {
         for (const w of r.restart || []) if (!rule.restart!.includes(w)) rule.restart!.push(w);
       }
-      if (r.worlds && Object.keys(r.worlds).length) Object.assign(rule.worlds!, r.worlds);
       from.push(String(r.at));
     }
-    return { rule, from };
+    return { rule, from: from.reverse() };
   }
 
   // ── 开机执行策略（2026-11-29）─────────────────────────────
@@ -726,7 +756,19 @@ export class ModelScheduleWorld {
       }
       // World 插件开关：到点启用/停用（语音包这类吃内存的，按需开关）
       if (rule.worlds && Object.keys(rule.worlds).length) {
-        parts.push(...(await this.setWorlds(rule.worlds)));
+        // 低内存保护（2026-11-29）：语音/唱歌/RVC 一开就是 4~6GB，
+        // 16G 机器在浏览器 + 游戏同时开着时会被直接挤崩。可用内存不够就不开，并留日志。
+        const heavy = ['gpt-sovits', 'singer', 'rvc'];
+        const wantOn = Object.entries(rule.worlds).filter(([id, on]) => on === true && heavy.includes(id)).map(([id]) => id);
+        if (wantOn.length) {
+          const freeMb = Math.round(freemem() / 1048576);
+          const need = Number((this.cfg as any).minFreeMemMb ?? 3500);
+          if (freeMb < need) {
+            for (const id of wantOn) delete rule.worlds[id];
+            parts.push(`内存不足 ${freeMb}MB<${need}MB，跳过 ${wantOn.join('/')}`);
+          }
+        }
+        if (Object.keys(rule.worlds).length) parts.push(...(await this.setWorlds(rule.worlds)));
       }
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
       if (rule.kill && rule.kill.length) {
