@@ -366,3 +366,25 @@ test('插件升级动作：只安装宿主报告的 npm 更新，默认不重启
     globalThis.fetch = realFetch;
   }
 });
+
+test('手动开启语音不受定时管家低内存闸门影响', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: any) => {
+    const u = String(url);
+    if (u.endsWith('/api/worlds')) {
+      return { ok: true, status: 200, json: async () => ({ worlds: [{ id: 'gpt-sovits', status: 'inactive' }] }), text: async () => '' } as any;
+    }
+    if (u.endsWith('/api/worlds/activation')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{}' } as any;
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }) as any;
+  try {
+    const w: any = new ModelScheduleWorld({ cfg: {} });
+    const out = await w.setWorlds({ 'gpt-sovits': true });
+    assert.ok(out.some((x: string) => x.includes('gpt-sovits 开启')));
+    assert.ok(!out.some((x: string) => x.includes('内存不足')));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
