@@ -336,3 +336,33 @@ test('启动对齐：同一组规则按当前时刻合成（07:00 开语音 / 21
   assert.deepEqual(w.mergeState(rules, 7 * 60).rule.worlds, { 'gpt-sovits': true });
   assert.deepEqual(w.mergeState(rules, 21 * 60).rule.worlds, { 'gpt-sovits': false });
 });
+
+test('插件升级动作：只安装宿主报告的 npm 更新，默认不重启', async () => {
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: any, init: any) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.endsWith('/api/extensions/updates')) {
+      return { ok: true, status: 200, json: async () => ({
+        updates: [{ name: 'cortico-world-demo', installedVersion: '1.0.0', latestVersion: '1.1.0' }],
+        errors: [],
+      }), text: async () => '' } as any;
+    }
+    if (u.endsWith('/api/extensions/install')) {
+      const body = JSON.parse(String(init?.body || '{}'));
+      assert.equal(body.name, 'cortico-world-demo');
+      assert.equal(body.version, '1.1.0');
+      return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{}' } as any;
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }) as any;
+  try {
+    const w: any = new ModelScheduleWorld({ cfg: {} });
+    const out = await w.upgradeExtensions(false);
+    assert.ok(out.some((x: string) => x.includes('cortico-world-demo 1.0.0→1.1.0=ok')));
+    assert.ok(!calls.some((u) => u.includes('/api/run/restart')));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

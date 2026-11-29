@@ -42,6 +42,10 @@ type Rule = {
   enabled?: boolean;
   /** 到点开关 Coo 的 World 插件：{ "gpt-sovits": false, "singer": false }，true=启用 */
   worlds?: Record<string, boolean>;
+  /** 到点检查并自动升级 Coo 的可升级插件（只处理 npm 来源，跳过 file:/link: 本地包） */
+  upgradeExtensions?: boolean;
+  /** 升级后是否重启 Coo 让新版本生效（默认 false；建议只在下播后使用） */
+  upgradeRestart?: boolean;
   /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
   onStart?: boolean;
   /** 开机执行策略：always=每次启动都跑；daily=每个自然日只跑一次（默认 always） */
@@ -233,6 +237,8 @@ export class ModelScheduleWorld {
           ...(r.launch && r.launch.length ? { launch: r.launch } : {}),
           ...(r.kill && r.kill.length ? { kill: r.kill } : {}),
           ...(r.killForce ? { killForce: true } : {}),
+          ...(r.upgradeExtensions ? { upgradeExtensions: true } : {}),
+          ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
         },
       }));
       let worldList: Array<{ id: string; label: string; active: boolean }> = [];
@@ -434,6 +440,12 @@ export class ModelScheduleWorld {
           && Object.values(r.worlds).every((v: any) => typeof v === 'boolean');
         if (!okWorlds) issues.push(`第 ${n} 条的 worlds 应该是对象且值都是 true/false（如 {"gpt-sovits":false}）`);
       }
+      if (r.upgradeExtensions !== undefined && typeof r.upgradeExtensions !== 'boolean') {
+        issues.push(`第 ${n} 条的 upgradeExtensions 只能是 true/false`);
+      }
+      if (r.upgradeRestart !== undefined && typeof r.upgradeRestart !== 'boolean') {
+        issues.push(`第 ${n} 条的 upgradeRestart 只能是 true/false`);
+      }
       const asList = (v: any): string[] =>
         typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x: any) => String(x)) : [];
       rules.push({
@@ -451,6 +463,8 @@ export class ModelScheduleWorld {
           : {},
         onStart: r.onStart === true,
         onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
+        upgradeExtensions: r.upgradeExtensions === true,
+        upgradeRestart: r.upgradeRestart === true,
       });
     });
     return { rules, issues };
@@ -770,6 +784,8 @@ export class ModelScheduleWorld {
         }
         if (Object.keys(rule.worlds).length) parts.push(...(await this.setWorlds(rule.worlds)));
       }
+      // 插件升级：检查可升级的 npm 扩展并直接安装（file:/link: 本地包由宿主接口自动跳过）
+      if (rule.upgradeExtensions) parts.push(...(await this.upgradeExtensions(rule.upgradeRestart === true)));
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
       if (rule.kill && rule.kill.length) {
         parts.push(...(await this.killApps(rule.kill, rule.killForce === true)));
@@ -949,6 +965,37 @@ export class ModelScheduleWorld {
     }
     if (ids.length) await new Promise((r) => setTimeout(r, 4000));
     return out;
+  }
+
+  /**
+   * 定时检查 Coo 可升级插件并自动安装。
+   * 只走宿主 /api/extensions/updates —— 它已经跳过 file:/link:/workspace: 本地包，
+   * 所以本机开发版（live-cue）不会被覆盖。默认不重启；需要重启时由规则显式开 upgradeRestart。
+   */
+  private async upgradeExtensions(restart: boolean): Promise<string[]> {
+    try {
+      const d: any = await this.get('/api/extensions/updates');
+      const ups = Array.isArray(d?.updates) ? d.updates : [];
+      if (!ups.length) return [`插件无需升级${Array.isArray(d?.errors) && d.errors.length ? `(${d.errors.length} 个检查失败)` : ''}`];
+      const out: string[] = [];
+      let installed = 0;
+      for (const u of ups) {
+        const name = String(u?.name || '').trim();
+        const version = String(u?.latestVersion || '').trim();
+        if (!name || !version) continue;
+        const r = await this.post('/api/extensions/install', { name, version });
+        if (r.ok) installed += 1;
+        out.push(`${name} ${String(u?.installedVersion || '?')}→${version}=${r.ok ? 'ok' : r.status}`);
+      }
+      out.push(`升级 ${installed}/${ups.length}`);
+      if (restart && installed > 0) {
+        const r = await this.post('/api/run/restart', {});
+        out.push(r.ok ? '重启后加载' : `重启失败 ${r.status}`);
+      }
+      return out;
+    } catch (e: any) {
+      return [`插件升级检查失败(${String(e?.message || e).slice(0, 60)})`];
+    }
   }
 
   private async setContextWindow(name: string, win: number): Promise<'same' | 'changed'> {

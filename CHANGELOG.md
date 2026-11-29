@@ -2,6 +2,16 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.5] - 2026-11-30
+
+### 新增
+- 规则动作 `upgradeExtensions`：到点检查 Coo 可升级插件（走 `/api/extensions/updates`，自动跳过 file:/link:/workspace: 本地包）并直接安装 npm 新版。
+- 配套 `upgradeRestart`：升级成功后是否重启 Coo 加载新版本，默认 false；建议只在下播后开启。
+- 规则面板把这两个字段放进 `extra` 原样带回，编辑其他动作不会丢。
+
+### 测试
+- 34/34（新增升级动作 mock 测试：只装 npm 更新、默认不重启）。
+
 ## [0.3.4] - 2026-11-30
 
 ### 修复
