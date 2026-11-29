@@ -46,6 +46,8 @@ type Rule = {
   upgradeExtensions?: boolean;
   /** 升级后是否重启 Coo 让新版本生效（默认 false；建议只在下播后使用） */
   upgradeRestart?: boolean;
+  /** 不参与自动升级的插件名（有本地补丁/特殊依赖的） */
+  upgradeSkip?: string[];
   /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
   onStart?: boolean;
   /** 开机执行策略：always=每次启动都跑；daily=每个自然日只跑一次（默认 always） */
@@ -239,6 +241,7 @@ export class ModelScheduleWorld {
           ...(r.killForce ? { killForce: true } : {}),
           ...(r.upgradeExtensions ? { upgradeExtensions: true } : {}),
           ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
+          ...(r.upgradeSkip && r.upgradeSkip.length ? { upgradeSkip: r.upgradeSkip } : {}),
         },
       }));
       let worldList: Array<{ id: string; label: string; active: boolean }> = [];
@@ -446,6 +449,9 @@ export class ModelScheduleWorld {
       if (r.upgradeRestart !== undefined && typeof r.upgradeRestart !== 'boolean') {
         issues.push(`第 ${n} 条的 upgradeRestart 只能是 true/false`);
       }
+      if (r.upgradeSkip !== undefined && (!Array.isArray(r.upgradeSkip) || !r.upgradeSkip.every((x: any) => typeof x === 'string'))) {
+        issues.push(`第 ${n} 条的 upgradeSkip 应该是字符串数组`);
+      }
       const asList = (v: any): string[] =>
         typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x: any) => String(x)) : [];
       rules.push({
@@ -465,6 +471,7 @@ export class ModelScheduleWorld {
         onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
         upgradeExtensions: r.upgradeExtensions === true,
         upgradeRestart: r.upgradeRestart === true,
+        upgradeSkip: Array.isArray(r.upgradeSkip) ? r.upgradeSkip.map((x: any) => String(x)) : [],
       });
     });
     return { rules, issues };
@@ -785,7 +792,7 @@ export class ModelScheduleWorld {
         if (Object.keys(rule.worlds).length) parts.push(...(await this.setWorlds(rule.worlds)));
       }
       // 插件升级：检查可升级的 npm 扩展并直接安装（file:/link: 本地包由宿主接口自动跳过）
-      if (rule.upgradeExtensions) parts.push(...(await this.upgradeExtensions(rule.upgradeRestart === true)));
+      if (rule.upgradeExtensions) parts.push(...(await this.upgradeExtensions(rule.upgradeRestart === true, rule.upgradeSkip || [])));
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
       if (rule.kill && rule.kill.length) {
         parts.push(...(await this.killApps(rule.kill, rule.killForce === true)));
@@ -972,11 +979,14 @@ export class ModelScheduleWorld {
    * 只走宿主 /api/extensions/updates —— 它已经跳过 file:/link:/workspace: 本地包，
    * 所以本机开发版（live-cue）不会被覆盖。默认不重启；需要重启时由规则显式开 upgradeRestart。
    */
-  private async upgradeExtensions(restart: boolean): Promise<string[]> {
+  private async upgradeExtensions(restart: boolean, skip: string[] = []): Promise<string[]> {
     try {
       const d: any = await this.get('/api/extensions/updates');
-      const ups = Array.isArray(d?.updates) ? d.updates : [];
-      if (!ups.length) return [`插件无需升级${Array.isArray(d?.errors) && d.errors.length ? `(${d.errors.length} 个检查失败)` : ''}`];
+      const all = Array.isArray(d?.updates) ? d.updates : [];
+      const skipSet = new Set(skip.map((x) => String(x).trim()).filter(Boolean));
+      const ups = all.filter((u: any) => !skipSet.has(String(u?.name || '').trim()));
+      const skipped = all.length - ups.length;
+      if (!ups.length) return [`插件无需升级${skipped ? `（跳过 ${skipped} 个）` : ''}${Array.isArray(d?.errors) && d.errors.length ? `(${d.errors.length} 个检查失败)` : ''}`];
       const out: string[] = [];
       let installed = 0;
       for (const u of ups) {
@@ -987,7 +997,7 @@ export class ModelScheduleWorld {
         if (r.ok) installed += 1;
         out.push(`${name} ${String(u?.installedVersion || '?')}→${version}=${r.ok ? 'ok' : r.status}`);
       }
-      out.push(`升级 ${installed}/${ups.length}`);
+      out.push(`升级 ${installed}/${ups.length}${skipped ? `（跳过 ${skipped} 个）` : ''}`);
       if (restart && installed > 0) {
         const r = await this.post('/api/run/restart', {});
         out.push(r.ok ? '重启后加载' : `重启失败 ${r.status}`);

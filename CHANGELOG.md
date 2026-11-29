@@ -2,6 +2,15 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.6] - 2026-11-30
+
+### 新增
+- `upgradeSkip`：升级时跳过有本地补丁/特殊依赖的插件（本机用于 qq-final，避免覆盖 17 个补丁）。
+- 面板 `extra` 原样保留 `upgradeSkip`。
+
+### 测试
+- 36/36（新增跳过名单用例）。
+
 ## [0.3.5] - 2026-11-30
 
 ### 新增

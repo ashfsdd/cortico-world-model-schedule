@@ -388,3 +388,32 @@ test('手动开启语音不受定时管家低内存闸门影响', async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test('插件升级跳过名单：有本地补丁的包不自动升级', async () => {
+  const realFetch = globalThis.fetch;
+  const installed: string[] = [];
+  globalThis.fetch = (async (url: any, init: any) => {
+    const u = String(url);
+    if (u.endsWith('/api/extensions/updates')) {
+      return { ok: true, status: 200, json: async () => ({
+        updates: [
+          { name: 'cortico-world-demo', installedVersion: '1.0.0', latestVersion: '1.1.0' },
+          { name: 'cortico-world-qq-final', installedVersion: '0.6.56', latestVersion: '0.6.57' },
+        ], errors: [],
+      }), text: async () => '' } as any;
+    }
+    if (u.endsWith('/api/extensions/install')) {
+      installed.push(JSON.parse(String(init?.body || '{}')).name);
+      return { ok: true, status: 200, json: async () => ({ ok: true }), text: async () => '{}' } as any;
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }) as any;
+  try {
+    const w: any = new ModelScheduleWorld({ cfg: {} });
+    const out = await w.upgradeExtensions(false, ['cortico-world-qq-final']);
+    assert.deepEqual(installed, ['cortico-world-demo']);
+    assert.ok(out.some((x: string) => x.includes('跳过 1 个')));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
