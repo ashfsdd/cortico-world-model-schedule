@@ -83,6 +83,12 @@ function startupStatePath(): string {
   return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'startup-state.json');
 }
 
+/** 当天已执行的规则键（跨重启保留）：防止 upgradeRestart 重启后又把同一条规则跑一遍 */
+function firedStatePath(): string {
+  const root = process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
+  return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'fired-state.json');
+}
+
 /** 规则指纹：改了内容就算一条新规则，允许当天重新执行 */
 function ruleKey(r: Rule): string {
   return [
@@ -161,6 +167,7 @@ export class ModelScheduleWorld {
     this.host = host;
     if (this.running) return;
     this.running = true;
+    this.loadFiredState();
     this.schedule();
     void this.refreshActive();
     if (this.liveCfg().catchUpOnStart !== false) {
@@ -484,6 +491,29 @@ export class ModelScheduleWorld {
     return rules;
   }
 
+  /** 读取当天已执行规则；跨重启保留，避免 upgradeRestart 造成重复执行 */
+  private loadFiredState(): void {
+    try {
+      const j: any = JSON.parse(readFileSync(firedStatePath(), 'utf8'));
+      const today = ymd(new Date());
+      if (j?.day === today && Array.isArray(j?.keys)) {
+        this.firedDay = today;
+        this.firedKeys = new Set(j.keys.map((x: any) => String(x)));
+      }
+    } catch {
+      /* 没有/坏文件就当没执行过 */
+    }
+  }
+
+  private saveFiredState(): void {
+    try {
+      mkdirSync(dirname(firedStatePath()), { recursive: true });
+      writeFileSync(firedStatePath(), JSON.stringify({ day: this.firedDay, keys: [...this.firedKeys] }, null, 1), 'utf8');
+    } catch {
+      /* 落盘失败不影响本轮执行 */
+    }
+  }
+
   private async tick(): Promise<void> {
     if (!this.running || this.busy) return;
     const cfg = this.liveCfg();
@@ -497,6 +527,7 @@ export class ModelScheduleWorld {
       if (day !== this.firedDay) {
         this.firedDay = day;
         this.firedKeys.clear();
+        this.saveFiredState();
       }
       const curMin = now.getHours() * 60 + now.getMinutes();
       const rules = this.parseRules(cfg);
@@ -514,6 +545,7 @@ export class ModelScheduleWorld {
         const key = `${day}#${i}#${r.at}#${r.provider || ''}#${JSON.stringify(r.context || {})}#${JSON.stringify(r.set || {})}#${JSON.stringify(r.restart || [])}#${JSON.stringify(r.worlds || {})}`;
         if (this.firedKeys.has(key)) continue;
         this.firedKeys.add(key);
+        this.saveFiredState(); // 先落盘：规则里若 upgradeRestart，重启后不会重复跑
         await this.applyRule(r, `定时 ${r.at}`);
       }
       // 顺手把「当前模型」读一下，面板才有东西显示（一分钟一次，很轻）

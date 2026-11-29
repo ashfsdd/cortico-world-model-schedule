@@ -417,3 +417,26 @@ test('插件升级跳过名单：有本地补丁的包不自动升级', async ()
     globalThis.fetch = realFetch;
   }
 });
+
+test('已执行规则跨重启保留，避免 upgradeRestart 重复跑', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const old = process.env.COOPANION_DATA;
+  process.env.COOPANION_DATA = mkdtempSync(join(tmpdir(), 'sched-fired-'));
+  try {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const w: any = new ModelScheduleWorld({ cfg: {} });
+    w.firedDay = day;
+    w.firedKeys.add('demo-key');
+    w.saveFiredState();
+    const w2: any = new ModelScheduleWorld({ cfg: {} });
+    w2.loadFiredState();
+    assert.equal(w2.firedDay, day);
+    assert.ok(w2.firedKeys.has('demo-key'));
+  } finally {
+    if (old === undefined) delete process.env.COOPANION_DATA;
+    else process.env.COOPANION_DATA = old;
+  }
+});
