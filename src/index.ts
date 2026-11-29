@@ -762,7 +762,7 @@ export class ModelScheduleWorld {
         const wantOn = Object.entries(rule.worlds).filter(([id, on]) => on === true && heavy.includes(id)).map(([id]) => id);
         if (wantOn.length) {
           const freeMb = Math.round(freemem() / 1048576);
-          const need = Number((this.cfg as any).minFreeMemMb ?? 3500);
+          const need = Number((this.cfg as any).minFreeMemMb ?? 5000);
           if (freeMb < need) {
             for (const id of wantOn) delete rule.worlds[id];
             parts.push(`内存不足 ${freeMb}MB<${need}MB，跳过 ${wantOn.join('/')}`);
