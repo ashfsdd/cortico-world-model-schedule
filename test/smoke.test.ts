@@ -452,3 +452,23 @@ test('升级通知：拼装消息并推给宿主', async () => {
   assert.equal(await w.pushUpgradeNotice(msg), true);
   assert.equal(pushed[0].type, 'model-schedule.upgrade');
 });
+
+test('保存：自动升级开关能写入并支持关闭', async () => {
+  const json = JSON.stringify([{ at: '19:00' }]);
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: json } });
+  let saved = '';
+  w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
+  const base = { key: 0, at: '19:00', provider: '', window: 0, mode: '', enabled: true, onStart: true, worlds: {} };
+  await w.invokePanel('rules', 'saveRules', [[{
+    ...base, extra: { upgradeExtensions: true, upgradeRestart: true, upgradeNotify: false, upgradePatch: false },
+  }]]);
+  let out = JSON.parse(saved);
+  assert.equal(out[0].upgradeExtensions, true);
+  assert.equal(out[0].upgradeRestart, true);
+  assert.equal(out[0].upgradeNotify, false);
+  assert.equal(out[0].upgradePatch, false);
+
+  await w.invokePanel('rules', 'saveRules', [[{ ...base, extra: {} }]]);
+  out = JSON.parse(saved);
+  assert.equal(out[0].upgradeExtensions, undefined);
+});
