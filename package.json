@@ -1,16 +1,24 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.11",
-  "description": "Cortico World: 按时刻自动切模型、调窗口、改群消息、开关插件、启停应用（零 token）",
+  "version": "0.3.12",
+  "description": "Cortico World: 定时管家 —— 按时刻自动切换模型与上下文窗口、开关插件、启停应用；零 token 的本地时间表，支持开机对齐、升级通知与执行记录。",
   "type": "module",
   "main": "./src/index.ts",
   "license": "MIT",
   "keywords": [
-    "cortico-world"
+    "cortico-world",
+    "cortico",
+    "scheduler",
+    "automation",
+    "model",
+    "workflow",
+    "companion",
+    "local"
   ],
   "files": [
     "dist",
     "src",
+    "assets",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -19,7 +27,20 @@
     "kind": "world",
     "api": 6,
     "displayName": "定时管家",
-    "webUiClient": "dist/webui.js"
+    "webUiClient": "dist/webui.js",
+    "icon": "assets/icon.svg",
+    "tags": [
+      "pal-ai-world",
+      "coopanion",
+      "local",
+      "internal-state"
+    ],
+    "locales": {
+      "en": {
+        "displayName": "Model Schedule",
+        "description": "Cortico World: a local, zero-token timetable that switches providers and context windows, toggles Worlds, and launches/closes apps on schedule. Boot alignment, upgrade notices, execution history."
+      }
+    }
   },
   "scripts": {
     "test": "node --import tsx --test test/smoke.test.ts",
@@ -28,7 +49,7 @@
     "typecheck": "tsc --noEmit",
     "build:webui": "node scripts/build_webui.mjs"
   },
-  "author": "然哥",
+  "author": "ashfsdd",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ashfsdd/cortico-world-model-schedule.git"

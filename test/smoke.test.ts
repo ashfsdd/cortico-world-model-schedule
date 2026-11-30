@@ -73,7 +73,7 @@ test('校验：顶层非数组', () => {
 });
 
 test('校验：缺 at 指出第几条', () => {
-  const r = validate('[{"provider":"qianfan"}]');
+  const r = validate('[{"provider":"provider-a"}]');
   assert.match(r.issues[0], /第 1 条缺 at/);
 });
 
@@ -88,7 +88,7 @@ test('校验：at 超范围', () => {
 });
 
 test('校验：正常规则无 issue', () => {
-  const r = validate('[{"at":"22:00","provider":"qianfan"}]');
+  const r = validate('[{"at":"22:00","provider":"provider-a"}]');
   assert.equal(r.issues.length, 0);
   assert.equal(r.rules.length, 1);
   assert.equal(r.rules[0].at, '22:00');
@@ -466,7 +466,7 @@ test('保存：自动升级开关能写入并支持关闭', async () => {
   assert.equal(out[0].upgradeExtensions, true);
   assert.equal(out[0].upgradeRestart, true);
   assert.equal(out[0].upgradeNotify, false);
-  assert.equal(out[0].upgradePatch, false);
+  assert.equal(out[0].upgradePatch, undefined);
 
   await w.invokePanel('rules', 'saveRules', [[{ ...base, extra: {} }]]);
   out = JSON.parse(saved);

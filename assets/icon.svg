@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">定时管家 · 小鲸鱼管家</title>
+  <desc id="desc">蓝发鲸鱼少女，穿黑色燕尾管家服、白手套与红领结，手持怀表。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10233f"/><stop offset="1" stop-color="#1b4a5a"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#57c8ff"/><stop offset="1" stop-color="#1f6fce"/>
+    </linearGradient>
+    <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#222a3a"/><stop offset="1" stop-color="#0c111b"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe6a3"/><stop offset="1" stop-color="#c9973f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0" stop-color="#fff8e7"/><stop offset="1" stop-color="#f2dfba"/>
+    </radialGradient>
+  </defs>
+
+  <!-- badge background -->
+  <rect x="8" y="8" width="496" height="496" rx="120" fill="url(#bg)"/>
+  <circle cx="256" cy="246" r="196" fill="url(#glow)"/>
+  <circle cx="256" cy="246" r="196" fill="none" stroke="#f3d79a" stroke-width="4" opacity=".55"/>
+  <!-- bubbles -->
+  <g fill="#bdefff" opacity=".55">
+    <circle cx="96" cy="118" r="13"/><circle cx="74" cy="154" r="6"/><circle cx="420" cy="104" r="9"/>
+    <circle cx="440" cy="142" r="4"/><circle cx="414" cy="382" r="8"/><circle cx="438" cy="408" r="4"/>
+  </g>
+
+  <!-- tail behind -->
+  <g>
+    <path d="M342 330 C394 326 430 356 438 396 C400 404 368 390 350 366 Z" fill="#2a9fe0" stroke="#15568f" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M406 360 C432 348 456 354 470 372 C452 392 428 396 410 386 Z" fill="#57c8ff" stroke="#15568f" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M374 378 C390 400 392 422 382 442 C360 430 350 410 354 388 Z" fill="#57c8ff" stroke="#15568f" stroke-width="7" stroke-linejoin="round"/>
+  </g>
+
+  <!-- body / tails -->
+  <path d="M176 286 C150 320 146 382 160 438 L214 438 C204 390 206 344 222 308 Z" fill="url(#coat)" stroke="#070b12" stroke-width="7"/>
+  <path d="M336 286 C362 320 366 382 352 438 L298 438 C308 390 306 344 290 308 Z" fill="url(#coat)" stroke="#070b12" stroke-width="7"/>
+  <!-- shirt -->
+  <path d="M208 286 C216 274 232 266 256 266 C280 266 296 274 304 286 L300 390 C286 402 226 402 212 390 Z" fill="#f8f4e8" stroke="#d8c9aa" stroke-width="4"/>
+  <!-- waistcoat -->
+  <path d="M222 300 C232 294 244 292 256 292 C268 292 280 294 290 300 L286 382 C274 392 238 392 226 382 Z" fill="#1a2231" stroke="#070b12" stroke-width="4"/>
+  <!-- lapels -->
+  <path d="M208 286 L256 318 L226 350 L198 306 Z" fill="#2c3648" stroke="#070b12" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M304 286 L256 318 L286 350 L314 306 Z" fill="#2c3648" stroke="#070b12" stroke-width="5" stroke-linejoin="round"/>
+  <!-- bow tie -->
+  <g fill="#d94a52" stroke="#8f1f2b" stroke-width="3">
+    <path d="M228 316 L256 330 L228 344 L218 330 Z"/><path d="M284 316 L256 330 L284 344 L294 330 Z"/><circle cx="256" cy="330" r="7" fill="#f2a0a5"/>
+  </g>
+  <!-- buttons -->
+  <g fill="url(#gold)" stroke="#8f6420" stroke-width="1.5">
+    <circle cx="256" cy="354" r="6"/><circle cx="256" cy="374" r="6"/>
+  </g>
+  <!-- pocket watch chain -->
+  <path d="M276 360 C298 366 310 382 306 398" fill="none" stroke="#f3cf7a" stroke-width="3" stroke-dasharray="2 4"/>
+  <circle cx="306" cy="402" r="12" fill="url(#gold)" stroke="#8f6420" stroke-width="3"/>
+  <circle cx="306" cy="402" r="7" fill="#f8f4e8" stroke="#8f6420" stroke-width="2"/>
+  <path d="M306 398 L306 403 L310 405" fill="none" stroke="#6b4b16" stroke-width="2"/>
+
+  <!-- arms -->
+  <path d="M196 312 C176 334 174 360 184 382 C194 390 206 386 208 374 C202 356 206 336 216 322 Z" fill="url(#coat)" stroke="#070b12" stroke-width="6"/>
+  <path d="M316 312 C336 334 338 360 328 382 C318 390 306 386 304 374 C310 356 306 336 296 322 Z" fill="url(#coat)" stroke="#070b12" stroke-width="6"/>
+  <!-- gloves -->
+  <path d="M178 372 C168 374 160 382 162 394 C164 406 176 412 188 408 C198 404 202 394 198 384 Z" fill="#fbf7ec" stroke="#d8c9aa" stroke-width="4"/>
+  <path d="M334 372 C344 374 352 382 350 394 C348 406 336 412 324 408 C314 404 310 394 314 384 Z" fill="#fbf7ec" stroke="#d8c9aa" stroke-width="4"/>
+  <!-- tray? small teapot in right hand -->
+  <g transform="translate(320 388)">
+    <ellipse cx="0" cy="14" rx="24" ry="7" fill="#cfd8e3" opacity=".9"/>
+    <path d="M-14 -4 C-14 -18 14 -18 14 -4 L12 8 L-12 8 Z" fill="#e9eef5" stroke="#8b98a8" stroke-width="3"/>
+    <path d="M14 -2 C24 -2 24 8 14 8" fill="none" stroke="#8b98a8" stroke-width="3"/>
+    <path d="M-14 -2 C-22 -2 -22 6 -14 6" fill="none" stroke="#8b98a8" stroke-width="3"/>
+    <circle cx="0" cy="-14" r="4" fill="#f3cf7a"/>
+  </g>
+
+  <!-- legs / shoes -->
+  <path d="M220 432 L246 432 L244 474 L216 474 Z" fill="#141b27"/>
+  <path d="M266 432 L292 432 L296 474 L268 474 Z" fill="#141b27"/>
+  <path d="M208 470 C222 464 240 466 248 474 L248 488 L204 488 C198 480 200 474 208 470 Z" fill="#0a0f17" stroke="#000" stroke-width="3"/>
+  <path d="M264 470 C278 464 296 466 304 474 L304 488 L260 488 C254 480 256 474 264 470 Z" fill="#0a0f17" stroke="#000" stroke-width="3"/>
+
+  <!-- head -->
+  <g>
+    <!-- back hair -->
+    <path d="M140 230 C132 150 184 92 256 92 C330 92 382 150 374 234 L360 300 C342 326 316 338 256 338 C196 338 170 326 152 300 Z" fill="url(#hair)" stroke="#134d94" stroke-width="7"/>
+    <!-- fin ears -->
+    <path d="M146 226 C112 214 94 232 98 260 C102 286 128 296 154 282 Z" fill="#57c8ff" stroke="#15568f" stroke-width="6"/>
+    <path d="M366 226 C400 214 418 232 414 260 C410 286 384 296 358 282 Z" fill="#57c8ff" stroke="#15568f" stroke-width="6"/>
+    <path d="M120 244 C132 244 142 252 146 262" fill="none" stroke="#bdefff" stroke-width="5" stroke-linecap="round"/>
+    <path d="M392 244 C380 244 370 252 366 262" fill="none" stroke="#bdefff" stroke-width="5" stroke-linecap="round"/>
+    <!-- face -->
+    <ellipse cx="256" cy="236" rx="92" ry="86" fill="#ffe9dc" stroke="#e8b9a8" stroke-width="4"/>
+    <!-- fringe -->
+    <path d="M162 214 C170 164 208 132 256 132 C306 132 344 166 350 218 C330 198 312 190 292 188 C282 210 268 220 256 220 C244 220 230 210 220 188 C200 190 180 198 162 214 Z" fill="url(#hair)" stroke="#134d94" stroke-width="5"/>
+    <!-- ahoge -->
+    <path d="M250 118 C238 92 248 70 274 64 C262 84 262 100 272 112" fill="none" stroke="#1f6fce" stroke-width="12" stroke-linecap="round"/>
+    <path d="M250 118 C238 92 248 70 274 64" fill="none" stroke="#57c8ff" stroke-width="6" stroke-linecap="round"/>
+    <!-- eyes -->
+    <g>
+      <ellipse cx="218" cy="244" rx="20" ry="26" fill="#fff"/>
+      <ellipse cx="294" cy="244" rx="20" ry="26" fill="#fff"/>
+      <ellipse cx="220" cy="248" rx="13" ry="19" fill="#175a9e"/>
+      <ellipse cx="292" cy="248" rx="13" ry="19" fill="#175a9e"/>
+      <circle cx="216" cy="240" r="6" fill="#fff"/><circle cx="288" cy="240" r="6" fill="#fff"/>
+      <circle cx="226" cy="256" r="3" fill="#8fe3ff"/><circle cx="298" cy="256" r="3" fill="#8fe3ff"/>
+      <path d="M198 222 C208 214 226 214 236 220" fill="none" stroke="#134d94" stroke-width="4" stroke-linecap="round"/>
+      <path d="M276 220 C286 214 304 214 314 222" fill="none" stroke="#134d94" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <!-- blush -->
+    <ellipse cx="196" cy="276" rx="17" ry="9" fill="#ff9eaa" opacity=".55"/>
+    <ellipse cx="316" cy="276" rx="17" ry="9" fill="#ff9eaa" opacity=".55"/>
+    <!-- mouth -->
+    <path d="M242 282 C250 298 262 298 270 282 C264 290 248 290 242 282 Z" fill="#b83b4a" stroke="#8f1f2b" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M250 288 C256 292 260 292 264 288" fill="none" stroke="#ffb3bd" stroke-width="3" stroke-linecap="round"/>
+    <!-- butler monocle -->
+    <circle cx="294" cy="244" r="31" fill="none" stroke="#f3cf7a" stroke-width="4"/>
+    <path d="M318 260 C334 276 338 292 332 306" fill="none" stroke="#f3cf7a" stroke-width="3"/>
+    <!-- tiny butler hat -->
+    <g transform="translate(318 126) rotate(12)">
+      <ellipse cx="0" cy="20" rx="34" ry="9" fill="#111827"/>
+      <path d="M-24 18 L-20 -8 C-18 -20 18 -20 20 -8 L24 18 Z" fill="#1f2937" stroke="#0a0f17" stroke-width="3"/>
+      <rect x="-24" y="10" width="48" height="8" rx="3" fill="#d94a52"/>
+      <path d="M-20 -6 C-8 -12 8 -12 20 -6" fill="none" stroke="#f3cf7a" stroke-width="3"/>
+    </g>
+    <!-- hair highlight -->
+    <path d="M180 176 C194 152 216 140 240 138" fill="none" stroke="#bdefff" stroke-width="8" stroke-linecap="round" opacity=".8"/>
+  </g>
+
+  <!-- collar -->
+  <path d="M208 300 C220 316 236 324 256 324 C276 324 292 316 304 300 L316 330 C296 344 276 350 256 350 C236 350 216 344 196 330 Z" fill="#f8f4e8" stroke="#d8c9aa" stroke-width="4"/>
+  <!-- visible bow tie over collar -->
+  <g fill="#d94a52" stroke="#8f1f2b" stroke-width="4">
+    <path d="M226 326 L256 340 L226 356 L212 340 Z"/>
+    <path d="M286 326 L256 340 L286 356 L300 340 Z"/>
+    <circle cx="256" cy="340" r="8" fill="#f2a0a5"/>
+  </g>
+  <!-- pocket square + watch chain -->
+  <path d="M214 346 L238 342 L236 356 L216 358 Z" fill="#f8f4e8" stroke="#d8c9aa" stroke-width="2"/>
+  <path d="M286 356 C300 364 308 378 304 392" fill="none" stroke="#f3cf7a" stroke-width="3" stroke-dasharray="2 4"/>
+</svg>

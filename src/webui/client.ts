@@ -581,7 +581,7 @@ function mountRules(ctx: WebUiPanelContext): void {
       win.style.width = '110px';
       win.value = String(r.window);
       win.addEventListener('change', () => { r.window = Number(win.value) || 0; markDirty(); });
-      box.append(win, el('span', 'ms-hint', `作用于 ${r.provider || 'qianfan'}`));
+      box.append(win, el('span', 'ms-hint', `作用于 ${r.provider || 'provider'}`));
       ed.append(actionBlock('上下文窗口', () => { r.window = 0; commit(); }, box));
     }
     if (r.mode) {
@@ -600,7 +600,7 @@ function mountRules(ctx: WebUiPanelContext): void {
       adds.append(
         makeSwitch('升级后重启 Coo', r.upgradeRestart, (v) => { r.upgradeRestart = v; markDirty(); renderList(); }, '升级完成后重启，让新版本立即生效'),
         makeSwitch('升级后通知 COO', r.upgradeNotify, (v) => { r.upgradeNotify = v; markDirty(); renderList(); }, '让 Coo 用气泡告诉主人升了哪些插件'),
-        makeSwitch('qq-final 自动补丁', r.upgradePatch, (v) => { r.upgradePatch = v; markDirty(); renderList(); }, '升级 qq-final 后自动重打本地补丁'),
+        makeSwitch('本地补丁脚本', r.upgradePatch, (v) => { r.upgradePatch = v; markDirty(); renderList(); }, '需把脚本放在 worlds/model-schedule/patches；没有脚本会自动跳过'),
       );
       box.append(adds, el('div', 'ms-hint', '只处理 npm 来源；file:/link: 本地插件由宿主自动跳过。'));
       ed.append(actionBlock('自动升级', () => { r.upgradeOn = false; r.upgradeRestart = false; commit(); }, box));
@@ -627,7 +627,7 @@ function mountRules(ctx: WebUiPanelContext): void {
         if (v === 'provider') r.provider = active || providers[0] || '';
         if (v === 'window') r.window = 131072;
         if (v === 'mode') r.mode = 'hybrid';
-        if (v === 'upgrade') { r.upgradeOn = true; r.upgradeRestart = true; r.upgradeNotify = true; r.upgradePatch = true; }
+        if (v === 'upgrade') { r.upgradeOn = true; r.upgradeRestart = true; r.upgradeNotify = true; r.upgradePatch = false; }
         if (v === 'worlds') r.worldsOn = true;
         commit();
       });
@@ -744,7 +744,7 @@ function mountRules(ctx: WebUiPanelContext): void {
           upgradeOn: false,
           upgradeRestart: false,
           upgradeNotify: true,
-          upgradePatch: true,
+          upgradePatch: false,
           extra: {},
           open: true,
         });
@@ -777,7 +777,7 @@ function mountRules(ctx: WebUiPanelContext): void {
         upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
         upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
         upgradeNotify: (r.extra || {}).upgradeNotify !== false,
-        upgradePatch: (r.extra || {}).upgradePatch !== false,
+        upgradePatch: (r.extra || {}).upgradePatch === true,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false,
       }));
@@ -830,7 +830,7 @@ function mountRules(ctx: WebUiPanelContext): void {
             upgradeExtensions: true,
             ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
             ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
-            ...(r.upgradePatch === false ? { upgradePatch: false } : {}),
+            ...(r.upgradePatch ? { upgradePatch: true } : {}),
           };
         })(),
       }));

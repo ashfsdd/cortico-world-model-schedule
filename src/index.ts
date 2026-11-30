@@ -59,9 +59,9 @@ type Rule = {
 };
 
 /** 规则的 context 里可能写的是别的供应商；面板只展示一个数字，取第一个即可 */
-function qianfanKeyFor(r: Rule): string {
+function contextKeyFor(r: Rule): string {
   const keys = Object.keys(r.context || {});
-  return keys[0] ?? 'qianfan';
+  return keys[0] ?? r.provider ?? 'provider';
 }
 
 function pad(n: number): string {
@@ -92,6 +92,10 @@ function coopDataRoot(): string {
   return process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
 }
 
+function patchDir(): string {
+  return join(coopDataRoot(), 'home', 'companion', 'worlds', 'model-schedule', 'patches');
+}
+
 function firedStatePath(): string {
   const root = process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
   return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'fired-state.json');
@@ -110,7 +114,7 @@ function ruleKey(r: Rule): string {
     r.upgradeExtensions === true ? 'up' : '',
     r.upgradeRestart === true ? 'restart' : '',
     r.upgradeNotify !== false ? 'notify' : '',
-    r.upgradePatch !== false ? 'patch' : '',
+    r.upgradePatch === true ? 'patch' : '',
   ].join('|');
 }
 
@@ -249,7 +253,7 @@ export class ModelScheduleWorld {
         key: i,
         at: r.at || '',
         provider: r.provider || '',
-        window: Number((r.context && (r.context[qianfanKeyFor(r)] ?? Object.values(r.context)[0])) ?? 0) || 0,
+        window: Number((r.context && (r.context[contextKeyFor(r)] ?? Object.values(r.context)[0])) ?? 0) || 0,
         mode: String((r.set && (r.set as any)['worlds.qqbot.receiveMode']) ?? ''),
         enabled: r.enabled !== false,
         onStart: r.onStart === true,
@@ -264,21 +268,21 @@ export class ModelScheduleWorld {
           ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
           ...(r.upgradeSkip && r.upgradeSkip.length ? { upgradeSkip: r.upgradeSkip } : {}),
           ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
-          ...(r.upgradePatch === false ? { upgradePatch: false } : {}),
+          ...(r.upgradePatch === true ? { upgradePatch: true } : {}),
         },
       }));
       let worldList: Array<{ id: string; label: string; active: boolean }> = [];
       try {
         const d = await this.get('/api/worlds');
         const LABELS: Record<string, string> = {
-          'gpt-sovits': '语音合成', singer: '唱歌', qqbot: 'QQ 群聊', 'live-cue': '直播弹幕桥',
-          'model-schedule': '定时管家', 'bili-ops': 'B站运营', bilibili: 'B站连接',
+          'gpt-sovits': '语音合成', singer: '唱歌', qqbot: 'QQ 群聊', 'live-cue': '弹幕桥',
+          'model-schedule': '定时管家', 'bili-ops': '视频平台运营', bilibili: '视频平台连接',
           humanlike: '拟人', memory: '记忆', image: '图片工坊', ocr: '屏幕 OCR',
           'diary-recall': '日记回廊', 'filter-paper': '滤纸', 'token-ledger': '钱花在哪',
           'wardrobe-studio': '装扮工作室', presence: '在场', surfing: '上网',
           'desktop-pet': '桌宠', gaming: '游戏', canvas: '画布', shell: '终端',
           agenda: '日程', netlingo: '网络用语', figure: '立绘', rvc: '变声', tts: '朗读',
-          biliwhale: 'B站鲸鱼',
+          biliwhale: '视频平台鲸鱼',
         };
         worldList = ((d?.worlds ?? []) as any[])
           .map((w) => ({ id: String(w.id || ''), label: LABELS[String(w.id)] || String(w.id), active: w.status === 'active' }))
@@ -340,7 +344,7 @@ export class ModelScheduleWorld {
         else delete rule.provider;
         const win = Number(r?.window ?? 0);
         if (Number.isFinite(win) && win > 0) {
-          rule.context = { [provider || qianfanKeyFor(rule)]: win };
+          rule.context = { [provider || contextKeyFor(rule)]: win };
         } else {
           delete rule.context;
         }
@@ -384,7 +388,7 @@ export class ModelScheduleWorld {
           else delete rule.upgradeRestart;
           if ((ex as any).upgradeNotify === false) rule.upgradeNotify = false;
           else delete rule.upgradeNotify;
-          if ((ex as any).upgradePatch === false) rule.upgradePatch = false;
+          if ((ex as any).upgradePatch === true) rule.upgradePatch = true;
           else delete rule.upgradePatch;
           if (Array.isArray((ex as any).upgradeSkip) && (ex as any).upgradeSkip.length) {
             rule.upgradeSkip = (ex as any).upgradeSkip.map((x: any) => String(x));
@@ -452,7 +456,7 @@ export class ModelScheduleWorld {
         issues.push(`第 ${n} 条的 set 应该是对象（如 {"worlds.qqbot.receiveMode":"hybrid"}）`);
       }
       if (r.context !== undefined && (typeof r.context !== 'object' || r.context === null || Array.isArray(r.context))) {
-        issues.push(`第 ${n} 条的 context 应该是对象（如 {"qianfan":131072}）`);
+        issues.push(`第 ${n} 条的 context 应该是对象（如 {"provider-a":131072}）`);
       }
       if (r.restart !== undefined && !Array.isArray(r.restart)) {
         issues.push(`第 ${n} 条的 restart 应该是数组（如 ["qqbot"]）`);
@@ -513,7 +517,7 @@ export class ModelScheduleWorld {
         upgradeRestart: r.upgradeRestart === true,
         upgradeSkip: Array.isArray(r.upgradeSkip) ? r.upgradeSkip.map((x: any) => String(x)) : [],
         upgradeNotify: r.upgradeNotify !== false,
-        upgradePatch: r.upgradePatch !== false,
+        upgradePatch: r.upgradePatch === true,
       });
     });
     return { rules, issues };
@@ -708,7 +712,7 @@ export class ModelScheduleWorld {
       upgradeExtensions: r.upgradeExtensions === true,
       upgradeRestart: r.upgradeRestart === true,
       upgradeNotify: r.upgradeNotify !== false,
-      upgradePatch: r.upgradePatch !== false,
+      upgradePatch: r.upgradePatch === true,
       upgradeSkip: [...(r.upgradeSkip || [])],
     };
     const skipped: string[] = [];
@@ -870,7 +874,7 @@ export class ModelScheduleWorld {
           rule.upgradeRestart === true,
           rule.upgradeSkip || [],
           rule.upgradeNotify !== false,
-          rule.upgradePatch !== false,
+          rule.upgradePatch === true,
         )));
       }
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
@@ -1203,13 +1207,9 @@ export class ModelScheduleWorld {
   }
 
   private async runGsvPatchScript(): Promise<string> {
-    const script = join(homedir(), 'WorkBuddy', '2026-10-21-19-02-38', 'patch_gsv_buffer.py');
+    const script = join(patchDir(), 'patch_gsv_buffer.py');
     if (!existsSync(script)) return `未找到 ${script}`;
-    const pyCandidates = [
-      'C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe',
-      'python',
-    ];
-    const py = pyCandidates.find((x) => x === 'python' || existsSync(x)) || 'python';
+    const py = process.env.COOPANION_PYTHON || 'python';
     return await new Promise((resolve) => {
       execFile(py, [script], { timeout: 60_000, windowsHide: true }, (err, stdout, stderr) => {
         const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
@@ -1219,13 +1219,9 @@ export class ModelScheduleWorld {
   }
 
   private async runPatchScript(): Promise<string> {
-    const script = join(homedir(), 'WorkBuddy', '2026-10-21-19-02-38', 'reapply_plugin_patches.py');
+    const script = join(patchDir(), 'reapply_plugin_patches.py');
     if (!existsSync(script)) return `未找到 ${script}`;
-    const pyCandidates = [
-      'C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe',
-      'python',
-    ];
-    const py = pyCandidates.find((x) => x === 'python' || existsSync(x)) || 'python';
+    const py = process.env.COOPANION_PYTHON || 'python';
     return await new Promise((resolve) => {
       execFile(py, [script], { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
         const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');

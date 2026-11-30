@@ -55,7 +55,7 @@ export const MODEL_SCHEDULE_DEFAULTS = {
   checkSec: 30,
   /** 启动对齐：Coo 启动时把最近 24 小时的状态任务合成当前应有状态，只应用一次 */
   catchUpOnStart: true,
-  /** 任务（JSON 文本，面板里可改）：[{ "at":"22:00", "provider":"qianfan" }] */
+  /** 任务（JSON 文本，面板里可改）：[{ "at":"22:00", "provider":"provider-a" }] */
   rulesJson: JSON.stringify(DEFAULT_RULES, null, 2),
 };
 
@@ -66,7 +66,7 @@ const T = {
     enabled: { t: '启用定时管家' },
     checkSec: { t: '检查间隔（秒）', d: '每隔这么久看一次时钟。30 秒够用，别小于 10。' },
     catchUp: { t: '启动时对齐', d: 'Coo 启动时把最近 24 小时的任务合成「现在应该是什么状态」，只应用一次：早上开机自动开语音包，晚上开机保持关闭，不会先开再关白折腾。启动应用这类一次性动作不重放。' },
-    rules: { t: '任务表（JSON）', d: '数组，每项字段都可选，至少写一个动作：\n· at：时刻 "HH:MM"（必填）\n· provider：切到哪个模型供应商\n· context：改上下文窗口，如 {"qianfan": 131072}\n· set：改任意配置项，key 写完整路径\n· restart：改完要重启哪些插件，如 ["qqbot"]\n· worlds：到点开关 World 插件，如 {"gpt-sovits": false}（true=启用）\n· launch：到点启动应用，如 ["C:/app/wps.exe"] 或 ["appsfolder:<AppID>"]\n· kill：到点关闭进程（默认优雅关闭），如 ["wps.exe"]\n· onStart：true = 不管几点，Coo 启动就执行这条\n· enabled：单条开关，写 false 就完全不执行\n同一分钟命中多条按顺序执行。' },
+    rules: { t: '任务表（JSON）', d: '数组，每项字段都可选，至少写一个动作：\n· at：时刻 "HH:MM"（必填）\n· provider：切到哪个模型供应商\n· context：改上下文窗口，如 {"provider-a": 131072}\n· set：改任意配置项，key 写完整路径\n· restart：改完要重启哪些插件，如 ["qqbot"]\n· worlds：到点开关 World 插件，如 {"gpt-sovits": false}（true=启用）\n· launch：到点启动应用，如 ["C:/app/wps.exe"] 或 ["appsfolder:<AppID>"]\n· kill：到点关闭进程（默认优雅关闭），如 ["wps.exe"]\n· onStart：true = 不管几点，Coo 启动就执行这条\n· enabled：单条开关，写 false 就完全不执行\n同一分钟命中多条按顺序执行。' },
   },
   en: {
     title: 'Scheduler',

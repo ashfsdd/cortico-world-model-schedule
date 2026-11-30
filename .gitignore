@@ -2,3 +2,5 @@ node_modules/
 _archive/
 *.bak-*
 *.log
+.edge-tmp/
+*.tgz

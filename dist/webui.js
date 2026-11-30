@@ -485,7 +485,7 @@ function mountRules(ctx) {
         r.window = Number(win.value) || 0;
         markDirty();
       });
-      box.append(win, el("span", "ms-hint", `\u4F5C\u7528\u4E8E ${r.provider || "qianfan"}`));
+      box.append(win, el("span", "ms-hint", `\u4F5C\u7528\u4E8E ${r.provider || "provider"}`));
       ed.append(actionBlock("\u4E0A\u4E0B\u6587\u7A97\u53E3", () => {
         r.window = 0;
         commit();
@@ -521,11 +521,11 @@ function mountRules(ctx) {
           markDirty();
           renderList();
         }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u544A\u8BC9\u4E3B\u4EBA\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6"),
-        makeSwitch("qq-final \u81EA\u52A8\u8865\u4E01", r.upgradePatch, (v) => {
+        makeSwitch("\u672C\u5730\u8865\u4E01\u811A\u672C", r.upgradePatch, (v) => {
           r.upgradePatch = v;
           markDirty();
           renderList();
-        }, "\u5347\u7EA7 qq-final \u540E\u81EA\u52A8\u91CD\u6253\u672C\u5730\u8865\u4E01")
+        }, "\u9700\u628A\u811A\u672C\u653E\u5728 worlds/model-schedule/patches\uFF1B\u6CA1\u6709\u811A\u672C\u4F1A\u81EA\u52A8\u8DF3\u8FC7")
       );
       box.append(adds, el("div", "ms-hint", "\u53EA\u5904\u7406 npm \u6765\u6E90\uFF1Bfile:/link: \u672C\u5730\u63D2\u4EF6\u7531\u5BBF\u4E3B\u81EA\u52A8\u8DF3\u8FC7\u3002"));
       ed.append(actionBlock("\u81EA\u52A8\u5347\u7EA7", () => {
@@ -559,7 +559,7 @@ function mountRules(ctx) {
           r.upgradeOn = true;
           r.upgradeRestart = true;
           r.upgradeNotify = true;
-          r.upgradePatch = true;
+          r.upgradePatch = false;
         }
         if (v === "worlds") r.worldsOn = true;
         commit();
@@ -668,7 +668,7 @@ function mountRules(ctx) {
           upgradeOn: false,
           upgradeRestart: false,
           upgradeNotify: true,
-          upgradePatch: true,
+          upgradePatch: false,
           extra: {},
           open: true
         });
@@ -703,7 +703,7 @@ function mountRules(ctx) {
         upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
         upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
         upgradeNotify: (r.extra || {}).upgradeNotify !== false,
-        upgradePatch: (r.extra || {}).upgradePatch !== false,
+        upgradePatch: (r.extra || {}).upgradePatch === true,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false
       }));
@@ -760,7 +760,7 @@ function mountRules(ctx) {
             upgradeExtensions: true,
             ...r.upgradeRestart ? { upgradeRestart: true } : {},
             ...r.upgradeNotify === false ? { upgradeNotify: false } : {},
-            ...r.upgradePatch === false ? { upgradePatch: false } : {}
+            ...r.upgradePatch ? { upgradePatch: true } : {}
           };
         })()
       }));
