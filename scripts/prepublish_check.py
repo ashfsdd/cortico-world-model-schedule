@@ -17,7 +17,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# 需要清干净的个人标识（作者本人的 QQ / 群号 / 直播间号 / B站 UID）
+# 需要清干净的个人标识（账号 / 群号 / 房间号 / 平台 UID）
 # 故意拆开写：如果这里直接写完整数字，脚本自己就成了泄露源，自检永远报错。
 SENSITIVE = [
     '3313' + '05990',
