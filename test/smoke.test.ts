@@ -472,3 +472,12 @@ test('保存：自动升级开关能写入并支持关闭', async () => {
   out = JSON.parse(saved);
   assert.equal(out[0].upgradeExtensions, undefined);
 });
+
+test('开机执行：自动升级动作不会被当成「无事可做」跳过', () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const r = validate('[{"at":"19:00","onStart":true,"upgradeExtensions":true,"upgradeRestart":true}]').rules[0];
+  const g = w.guardOnStart(r, undefined);
+  assert.equal(g.rule.upgradeExtensions, true);
+  assert.equal(g.rule.upgradeRestart, true);
+  assert.equal(w.hasAnyAction(g.rule), true);
+});

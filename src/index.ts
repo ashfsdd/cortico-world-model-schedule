@@ -107,6 +107,10 @@ function ruleKey(r: Rule): string {
     JSON.stringify(r.worlds || {}),
     JSON.stringify(r.launch || []),
     JSON.stringify(r.kill || []),
+    r.upgradeExtensions === true ? 'up' : '',
+    r.upgradeRestart === true ? 'restart' : '',
+    r.upgradeNotify !== false ? 'notify' : '',
+    r.upgradePatch !== false ? 'patch' : '',
   ].join('|');
 }
 
@@ -677,7 +681,8 @@ export class ModelScheduleWorld {
       || Object.keys(r.worlds || {}).length
       || (r.launch || []).length
       || (r.kill || []).length
-      || (r.restart || []).length,
+      || (r.restart || []).length
+      || r.upgradeExtensions === true,
     );
   }
 
@@ -700,6 +705,11 @@ export class ModelScheduleWorld {
       killForce: r.killForce === true,
       enabled: true,
       onStart: false,
+      upgradeExtensions: r.upgradeExtensions === true,
+      upgradeRestart: r.upgradeRestart === true,
+      upgradeNotify: r.upgradeNotify !== false,
+      upgradePatch: r.upgradePatch !== false,
+      upgradeSkip: [...(r.upgradeSkip || [])],
     };
     const skipped: string[] = [];
 

@@ -2,6 +2,15 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.10] - 2026-11-30
+
+### 修复
+- 开机执行识别 `upgradeExtensions`：以前 `hasAnyAction()` 不认升级动作，19:00 规则在开机时会被判成「无事可做」跳过；现在会正常执行。
+- 开机复制的规则保留 upgradeRestart / upgradeNotify / upgradePatch / upgradeSkip。
+
+### 测试
+- 40/40（新增开机升级动作用例）。
+
 ## [0.3.9] - 2026-11-30
 
 ### 修复
