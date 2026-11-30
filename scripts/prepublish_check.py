@@ -30,6 +30,50 @@ SENSITIVE = [
 # 检查范围：只查会发布出去的（src/dist/README/CHANGELOG/scripts）
 SCAN_DIRS = ['src', 'dist', 'scripts', 'test']
 SCAN_FILES = ['README.md', 'CHANGELOG.md', 'package.json', 'describe.json']
+
+# 广告 / 身份 / 本机路径（拆开写，避免脚本自己命中自己）
+BANNED = [
+    'qian' + 'fan',
+    'bei' + 'chen',
+    '然' + '哥',
+    'B' + '站',
+    '直' + '播',
+    '主' + '播',
+]
+LOCAL_PATH = 'C:' + '/Users/'
+
+
+def scan_banned():
+    hits = []
+    paths = []
+    for d in SCAN_DIRS:
+        base = os.path.join(ROOT, d)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [x for x in dirnames if x not in ('node_modules', '.git')]
+            for fn in filenames:
+                if os.path.splitext(fn)[1] in SKIP_EXT:
+                    continue
+                paths.append(os.path.join(dirpath, fn))
+    for fn in SCAN_FILES:
+        p = os.path.join(ROOT, fn)
+        if os.path.isfile(p):
+            paths.append(p)
+    for p in paths:
+        try:
+            text = io.open(p, encoding='utf-8', errors='ignore').read()
+        except OSError:
+            continue
+        for w in BANNED:
+            if w in text:
+                hits.append('%s 含 %s' % (rel(p), w))
+        if LOCAL_PATH in text:
+            hits.append('%s 含本机用户路径' % rel(p))
+    if hits:
+        problems.append('广告/身份/本机路径 %d 处：\n    ' % len(hits) + '\n    '.join(hits[:8]))
+    else:
+        notes.append('广告/身份/本机路径：干净')
 SKIP_EXT = {'.map', '.lock'}
 
 problems = []
@@ -156,6 +200,7 @@ def check_version_consistency():
 
 def main():
     scan_sensitive()
+    scan_banned()
     check_package()
     check_readme()
     check_stray_files()
