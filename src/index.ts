@@ -1083,11 +1083,17 @@ export class ModelScheduleWorld {
       out.push(`升级 ${done.length}/${ups.length}${skipped ? `（跳过 ${skipped} 个）` : ''}`);
       if (!done.length) return out;
 
-      let patched = false;
+      let patchedQQ = false;
+      let patchedGsv = false;
       if (patch && done.some((x) => x.name.includes('qq-final'))) {
         const p = await this.runPatchScript();
-        patched = true;
+        patchedQQ = true;
         out.push(`qq-final 补丁：${p}`);
+      }
+      if (patch && done.some((x) => x.name.includes('gpt-sovits'))) {
+        const p = await this.runGsvPatchScript();
+        patchedGsv = true;
+        out.push(`gsv 缓冲补丁：${p}`);
       }
 
       const msg = notify ? this.buildUpgradeNotice(done) : '';
@@ -1097,9 +1103,13 @@ export class ModelScheduleWorld {
         out.push(r.ok ? '重启后加载' : `重启失败 ${r.status}`);
       } else {
         if (msg) out.push(await this.pushUpgradeNotice(msg) ? '已通知 COO' : '通知 COO 失败（宿主不支持）');
-        if (patched) {
+        if (patchedQQ) {
           const r = await this.restartWorlds(['qqbot']);
           out.push(`补丁后重启 ${r.join(' ')}`);
+        }
+        if (patchedGsv) {
+          const r = await this.restartWorlds(['gpt-sovits']);
+          out.push(`gsv 补丁后重启 ${r.join(' ')}`);
         }
       }
       return out;
@@ -1190,6 +1200,22 @@ export class ModelScheduleWorld {
     } catch (e: any) {
       this.log(`补发升级通知失败：${String(e?.message || e).slice(0, 60)}`);
     }
+  }
+
+  private async runGsvPatchScript(): Promise<string> {
+    const script = join(homedir(), 'WorkBuddy', '2026-10-21-19-02-38', 'patch_gsv_buffer.py');
+    if (!existsSync(script)) return `未找到 ${script}`;
+    const pyCandidates = [
+      'C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe',
+      'python',
+    ];
+    const py = pyCandidates.find((x) => x === 'python' || existsSync(x)) || 'python';
+    return await new Promise((resolve) => {
+      execFile(py, [script], { timeout: 60_000, windowsHide: true }, (err, stdout, stderr) => {
+        const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
+        resolve(err ? `失败(${String(err.message).slice(0, 60)}) ${tail}` : `ok ${tail}`.trim());
+      });
+    });
   }
 
   private async runPatchScript(): Promise<string> {

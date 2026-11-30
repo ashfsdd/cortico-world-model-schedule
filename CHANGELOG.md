@@ -2,6 +2,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.11] - 2026-11-30
+
+### 新增
+- gpt-sovits 升级后自动重打「gsv 1 秒播放缓冲」本地补丁（`patch_gsv_buffer.py`），避免升级覆盖后再次一段一段。
+- 若同时升级 qq-final 与 gpt-sovits，补丁后分别重启 qqbot / gpt-sovits；全量重启模式则一起加载。
+
 ## [0.3.10] - 2026-11-30
 
 ### 修复
