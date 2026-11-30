@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Cortico World: 按时刻自动切模型、调窗口、改群消息、开关插件、启停应用（零 token）",
   "type": "module",
   "main": "./src/index.ts",

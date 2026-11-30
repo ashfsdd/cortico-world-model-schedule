@@ -27,6 +27,11 @@ type RuleRow = {
   worlds: Record<string, boolean>;
   /** 面板里「插件启停」这个动作是否打开（关掉时保留选择，只是不保存） */
   worldsOn: boolean;
+  /** 自动升级动作与子开关 */
+  upgradeOn: boolean;
+  upgradeRestart: boolean;
+  upgradeNotify: boolean;
+  upgradePatch: boolean;
   /** 原样保留、面板不编辑的字段（launch/kill），保存时不能丢 */
   extra?: Record<string, unknown>;
   /** 编辑区是否展开 */
@@ -409,6 +414,10 @@ function mountRules(ctx: WebUiPanelContext): void {
       }
     }
     const ex = (r.extra || {}) as any;
+    if (ex.upgradeExtensions) {
+      const flags = [ex.upgradeRestart ? '重启' : '', ex.upgradeNotify === false ? '' : '通知', ex.upgradePatch === false ? '' : '补丁'].filter(Boolean).join('/');
+      out.push(chip(`自动升级${flags ? ` ${flags}` : ''}`, 'is-accent', '检查并安装可升级的 npm 插件'));
+    }
     for (const p of (ex.launch || []) as string[]) out.push(chip(`启动 ${baseName(p)}`, '', p));
     for (const p of (ex.kill || []) as string[]) out.push(chip(`关闭 ${baseName(p)}`, '', p));
     return out;
@@ -584,6 +593,18 @@ function mountRules(ctx: WebUiPanelContext): void {
       ], (v) => { r.mode = v; commit(); });
       ed.append(actionBlock('群消息接收', () => { r.mode = ''; commit(); }, seg));
     }
+    if (r.upgradeOn) {
+      count += 1;
+      const box = el('div', 'ms-ctl');
+      const adds = el('div', 'ms-acts');
+      adds.append(
+        makeSwitch('升级后重启 Coo', r.upgradeRestart, (v) => { r.upgradeRestart = v; markDirty(); renderList(); }, '升级完成后重启，让新版本立即生效'),
+        makeSwitch('升级后通知 COO', r.upgradeNotify, (v) => { r.upgradeNotify = v; markDirty(); renderList(); }, '让 Coo 用气泡告诉主人升了哪些插件'),
+        makeSwitch('qq-final 自动补丁', r.upgradePatch, (v) => { r.upgradePatch = v; markDirty(); renderList(); }, '升级 qq-final 后自动重打本地补丁'),
+      );
+      box.append(adds, el('div', 'ms-hint', '只处理 npm 来源；file:/link: 本地插件由宿主自动跳过。'));
+      ed.append(actionBlock('自动升级', () => { r.upgradeOn = false; r.upgradeRestart = false; commit(); }, box));
+    }
     if (r.worldsOn) {
       count += 1;
       ed.append(actionBlock('插件启停', () => {
@@ -598,6 +619,7 @@ function mountRules(ctx: WebUiPanelContext): void {
     if (!r.provider) avail.push({ v: 'provider', label: '切换模型' });
     if (!r.window) avail.push({ v: 'window', label: '上下文窗口' });
     if (!r.mode) avail.push({ v: 'mode', label: '群消息接收' });
+    if (!r.upgradeOn) avail.push({ v: 'upgrade', label: '自动升级' });
     if (!r.worldsOn) avail.push({ v: 'worlds', label: '插件启停' });
     if (avail.length) {
       const add = makeSelect('', [{ v: '', label: '+ 添加动作' }, ...avail], (v) => {
@@ -605,6 +627,7 @@ function mountRules(ctx: WebUiPanelContext): void {
         if (v === 'provider') r.provider = active || providers[0] || '';
         if (v === 'window') r.window = 131072;
         if (v === 'mode') r.mode = 'hybrid';
+        if (v === 'upgrade') { r.upgradeOn = true; r.upgradeRestart = true; r.upgradeNotify = true; r.upgradePatch = true; }
         if (v === 'worlds') r.worldsOn = true;
         commit();
       });
@@ -718,6 +741,10 @@ function mountRules(ctx: WebUiPanelContext): void {
           onStartPolicy: 'always',
           worlds: {},
           worldsOn: false,
+          upgradeOn: false,
+          upgradeRestart: false,
+          upgradeNotify: true,
+          upgradePatch: true,
           extra: {},
           open: true,
         });
@@ -747,6 +774,10 @@ function mountRules(ctx: WebUiPanelContext): void {
         onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
         worlds: (r.worlds && typeof r.worlds === 'object') ? { ...r.worlds } : {},
         worldsOn: Boolean(r.worlds && Object.keys(r.worlds).length),
+        upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
+        upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
+        upgradeNotify: (r.extra || {}).upgradeNotify !== false,
+        upgradePatch: (r.extra || {}).upgradePatch !== false,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false,
       }));
@@ -786,7 +817,22 @@ function mountRules(ctx: WebUiPanelContext): void {
         onStart: r.onStart === true,
         onStartPolicy: r.onStartPolicy === 'daily' ? 'daily' : 'always',
         worlds: r.worldsOn ? (r.worlds || {}) : {},
-        extra: r.extra || {},
+        extra: (() => {
+          const base = { ...(r.extra || {}) } as any;
+          delete base.upgradeExtensions;
+          delete base.upgradeRestart;
+          delete base.upgradeNotify;
+          delete base.upgradePatch;
+          delete base.upgradeSkip;
+          if (!r.upgradeOn) return base;
+          return {
+            ...base,
+            upgradeExtensions: true,
+            ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
+            ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
+            ...(r.upgradePatch === false ? { upgradePatch: false } : {}),
+          };
+        })(),
       }));
       const d = (await run('saveRules', [payload])) as { ok: boolean; message: string };
       if (!d?.ok) {

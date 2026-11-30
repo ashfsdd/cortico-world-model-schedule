@@ -2,6 +2,17 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.8] - 2026-11-30
+
+### 新增
+- 面板「添加动作」补齐「自动升级」：可配升级后重启 Coo、升级后通知 COO、qq-final 自动补丁。
+- 升级后事件 `model-schedule.upgrade`：带插件名、版本变化与 CHANGELOG 要点，COO 可用气泡转述。
+- 重启前把通知写 `pending-upgrade.json`，重启后补发，避免升级通知被重启打断。
+- qq-final 升级后自动跑 `reapply_plugin_patches.py`，不再用 `upgradeSkip` 跳过；补丁后按需重启 qqbot。
+
+### 测试
+- 38/38（新增升级通知拼装/推送、字段保存用例；修正一条依赖当前时间的旧测试）。
+
 ## [0.3.7] - 2026-11-30
 
 ### 修复

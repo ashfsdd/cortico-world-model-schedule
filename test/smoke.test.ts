@@ -231,7 +231,7 @@ test('启动对齐：语音先开后关，只合成最终状态（不会白加�
 test('启动对齐：供应商取最晚一条，launch 不参与重放', () => {
   const w: any = new ModelScheduleWorld({ cfg: {} });
   const rules = validate('[{"at":"08:00","provider":"a","launch":["C:/app/wps.exe"]},{"at":"22:00","provider":"b","context":{"b":131072}}]').rules;
-  const m = w.mergeState(rules);
+  const m = w.mergeState(rules, 22 * 60);
   assert.equal(m.rule.provider, 'b');
   assert.equal(m.rule.context.b, 131072);
   assert.equal(m.rule.launch, undefined, '启动应用是一次性动作，开机对齐不该重放');
@@ -439,4 +439,16 @@ test('已执行规则跨重启保留，避免 upgradeRestart 重复跑', async (
     if (old === undefined) delete process.env.COOPANION_DATA;
     else process.env.COOPANION_DATA = old;
   }
+});
+
+
+test('升级通知：拼装消息并推给宿主', async () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const msg = w.buildUpgradeNotice([{ name: 'cortico-world-demo', from: '1.0.0', to: '1.1.0', note: '新增气泡通知' }]);
+  assert.match(msg, /demo 1\.0\.0→1\.1\.0/);
+  assert.match(msg, /新增气泡通知/);
+  const pushed: any[] = [];
+  w.host = { pushEvent: async (e: any) => { pushed.push(e); return e; } };
+  assert.equal(await w.pushUpgradeNotice(msg), true);
+  assert.equal(pushed[0].type, 'model-schedule.upgrade');
 });

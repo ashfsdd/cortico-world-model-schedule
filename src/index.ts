@@ -17,7 +17,7 @@
  *   - 不崩：任何一步失败只记错，不抛到宿主；下一轮照常检查。
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { freemem, homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { modelScheduleConfigGroup, MODEL_SCHEDULE_DEFAULTS } from './config.ts';
@@ -48,6 +48,10 @@ type Rule = {
   upgradeRestart?: boolean;
   /** 不参与自动升级的插件名（有本地补丁/特殊依赖的） */
   upgradeSkip?: string[];
+  /** 升级后推一条事件给 COO，让她用气泡告诉主人升了什么 */
+  upgradeNotify?: boolean;
+  /** 升级 qq-final 后自动重打本地补丁 */
+  upgradePatch?: boolean;
   /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
   onStart?: boolean;
   /** 开机执行策略：always=每次启动都跑；daily=每个自然日只跑一次（默认 always） */
@@ -84,6 +88,10 @@ function startupStatePath(): string {
 }
 
 /** 当天已执行的规则键（跨重启保留）：防止 upgradeRestart 重启后又把同一条规则跑一遍 */
+function coopDataRoot(): string {
+  return process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
+}
+
 function firedStatePath(): string {
   const root = process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
   return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'fired-state.json');
@@ -168,6 +176,7 @@ export class ModelScheduleWorld {
     if (this.running) return;
     this.running = true;
     this.loadFiredState();
+    setTimeout(() => { void this.flushPendingNotice(); }, 10_000);
     this.schedule();
     void this.refreshActive();
     if (this.liveCfg().catchUpOnStart !== false) {
@@ -176,6 +185,7 @@ export class ModelScheduleWorld {
     }
     const r0 = this.parseRules();
     const boot = r0.filter((x) => x.onStart).length;
+    this.log(`pushEvent=${typeof (host as any)?.pushEvent === 'function' ? 'ok' : 'missing'}`);
     this.log(`已启动：每 ${this.cfg.checkSec}s 检查一次，任务 ${r0.length} 条（${r0.map((x) => x.at).join('/') || '空'}）${boot ? `，开机任务 ${boot} 条` : ''}`);
   }
 
@@ -249,6 +259,8 @@ export class ModelScheduleWorld {
           ...(r.upgradeExtensions ? { upgradeExtensions: true } : {}),
           ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
           ...(r.upgradeSkip && r.upgradeSkip.length ? { upgradeSkip: r.upgradeSkip } : {}),
+          ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
+          ...(r.upgradePatch === false ? { upgradePatch: false } : {}),
         },
       }));
       let worldList: Array<{ id: string; label: string; active: boolean }> = [];
@@ -362,6 +374,17 @@ export class ModelScheduleWorld {
           else delete rule.kill;
           if ((ex as any).killForce === true) rule.killForce = true;
           else delete rule.killForce;
+          if ((ex as any).upgradeExtensions === true) rule.upgradeExtensions = true;
+          else delete rule.upgradeExtensions;
+          if ((ex as any).upgradeRestart === true) rule.upgradeRestart = true;
+          else delete rule.upgradeRestart;
+          if ((ex as any).upgradeNotify === false) rule.upgradeNotify = false;
+          else delete rule.upgradeNotify;
+          if ((ex as any).upgradePatch === false) rule.upgradePatch = false;
+          else delete rule.upgradePatch;
+          if (Array.isArray((ex as any).upgradeSkip) && (ex as any).upgradeSkip.length) {
+            rule.upgradeSkip = (ex as any).upgradeSkip.map((x: any) => String(x));
+          } else delete rule.upgradeSkip;
         }
         rules.push(rule);
       });
@@ -459,6 +482,12 @@ export class ModelScheduleWorld {
       if (r.upgradeSkip !== undefined && (!Array.isArray(r.upgradeSkip) || !r.upgradeSkip.every((x: any) => typeof x === 'string'))) {
         issues.push(`第 ${n} 条的 upgradeSkip 应该是字符串数组`);
       }
+      if (r.upgradeNotify !== undefined && typeof r.upgradeNotify !== 'boolean') {
+        issues.push(`第 ${n} 条的 upgradeNotify 只能是 true/false`);
+      }
+      if (r.upgradePatch !== undefined && typeof r.upgradePatch !== 'boolean') {
+        issues.push(`第 ${n} 条的 upgradePatch 只能是 true/false`);
+      }
       const asList = (v: any): string[] =>
         typeof v === 'string' ? [v] : Array.isArray(v) ? v.map((x: any) => String(x)) : [];
       rules.push({
@@ -479,6 +508,8 @@ export class ModelScheduleWorld {
         upgradeExtensions: r.upgradeExtensions === true,
         upgradeRestart: r.upgradeRestart === true,
         upgradeSkip: Array.isArray(r.upgradeSkip) ? r.upgradeSkip.map((x: any) => String(x)) : [],
+        upgradeNotify: r.upgradeNotify !== false,
+        upgradePatch: r.upgradePatch !== false,
       });
     });
     return { rules, issues };
@@ -824,7 +855,14 @@ export class ModelScheduleWorld {
         if (Object.keys(rule.worlds).length) parts.push(...(await this.setWorlds(rule.worlds)));
       }
       // 插件升级：检查可升级的 npm 扩展并直接安装（file:/link: 本地包由宿主接口自动跳过）
-      if (rule.upgradeExtensions) parts.push(...(await this.upgradeExtensions(rule.upgradeRestart === true, rule.upgradeSkip || [])));
+      if (rule.upgradeExtensions) {
+        parts.push(...(await this.upgradeExtensions(
+          rule.upgradeRestart === true,
+          rule.upgradeSkip || [],
+          rule.upgradeNotify !== false,
+          rule.upgradePatch !== false,
+        )));
+      }
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
       if (rule.kill && rule.kill.length) {
         parts.push(...(await this.killApps(rule.kill, rule.killForce === true)));
@@ -1011,7 +1049,7 @@ export class ModelScheduleWorld {
    * 只走宿主 /api/extensions/updates —— 它已经跳过 file:/link:/workspace: 本地包，
    * 所以本机开发版（live-cue）不会被覆盖。默认不重启；需要重启时由规则显式开 upgradeRestart。
    */
-  private async upgradeExtensions(restart: boolean, skip: string[] = []): Promise<string[]> {
+  private async upgradeExtensions(restart: boolean, skip: string[] = [], notify = true, patch = true): Promise<string[]> {
     try {
       const d: any = await this.get('/api/extensions/updates');
       const all = Array.isArray(d?.updates) ? d.updates : [];
@@ -1020,24 +1058,139 @@ export class ModelScheduleWorld {
       const skipped = all.length - ups.length;
       if (!ups.length) return [`插件无需升级${skipped ? `（跳过 ${skipped} 个）` : ''}${Array.isArray(d?.errors) && d.errors.length ? `(${d.errors.length} 个检查失败)` : ''}`];
       const out: string[] = [];
-      let installed = 0;
+      const done: Array<{ name: string; from: string; to: string; note: string }> = [];
       for (const u of ups) {
         const name = String(u?.name || '').trim();
         const version = String(u?.latestVersion || '').trim();
+        const from = String(u?.installedVersion || '?');
         if (!name || !version) continue;
         const r = await this.post('/api/extensions/install', { name, version });
-        if (r.ok) installed += 1;
-        out.push(`${name} ${String(u?.installedVersion || '?')}→${version}=${r.ok ? 'ok' : r.status}`);
+        if (r.ok) {
+          done.push({ name, from, to: version, note: this.readChangelog(name, version) });
+        }
+        out.push(`${name} ${from}→${version}=${r.ok ? 'ok' : r.status}`);
       }
-      out.push(`升级 ${installed}/${ups.length}${skipped ? `（跳过 ${skipped} 个）` : ''}`);
-      if (restart && installed > 0) {
+      out.push(`升级 ${done.length}/${ups.length}${skipped ? `（跳过 ${skipped} 个）` : ''}`);
+      if (!done.length) return out;
+
+      let patched = false;
+      if (patch && done.some((x) => x.name.includes('qq-final'))) {
+        const p = await this.runPatchScript();
+        patched = true;
+        out.push(`qq-final 补丁：${p}`);
+      }
+
+      const msg = notify ? this.buildUpgradeNotice(done) : '';
+      if (restart) {
+        if (msg) this.savePendingNotice(msg);
         const r = await this.post('/api/run/restart', {});
         out.push(r.ok ? '重启后加载' : `重启失败 ${r.status}`);
+      } else {
+        if (msg) out.push(await this.pushUpgradeNotice(msg) ? '已通知 COO' : '通知 COO 失败（宿主不支持）');
+        if (patched) {
+          const r = await this.restartWorlds(['qqbot']);
+          out.push(`补丁后重启 ${r.join(' ')}`);
+        }
       }
       return out;
     } catch (e: any) {
       return [`插件升级检查失败(${String(e?.message || e).slice(0, 60)})`];
     }
+  }
+
+  /** 从已安装包的 CHANGELOG 取首段要点，给气泡通知用；读不到就退回版本号。 */
+  private readChangelog(name: string, version: string): string {
+    try {
+      const p = join(coopDataRoot(), 'extensions', 'node_modules', ...name.split('/'), 'CHANGELOG.md');
+      if (!existsSync(p)) return '';
+      const lines = readFileSync(p, 'utf8').split(/\r?\n/);
+      const esc = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      let idx = lines.findIndex((l) => new RegExp(`^##\\s*\\[?${esc}(?:\\])?`).test(l));
+      if (idx < 0) idx = lines.findIndex((l) => /^##\s+/.test(l));
+      if (idx < 0) return '';
+      const body: string[] = [];
+      for (let i = idx + 1; i < lines.length; i++) {
+        if (/^##\s+/.test(lines[i])) break;
+        body.push(lines[i]);
+      }
+      const points = body
+        .filter((x) => /^\s*[-*]\s+/.test(x))
+        .map((x) => x.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim())
+        .filter(Boolean)
+        .slice(0, 3);
+      const s = points.join('；');
+      return s.length > 260 ? `${s.slice(0, 257)}…` : s;
+    } catch {
+      return '';
+    }
+  }
+
+  private buildUpgradeNotice(done: Array<{ name: string; from: string; to: string; note: string }>): string {
+    const list = done.slice(0, 5).map((x) => {
+      const short = x.name.replace(/^@[^/]+\//, '').replace(/^cortico-world-/, '');
+      return `- ${short} ${x.from}→${x.to}${x.note ? `：${x.note}` : ''}`;
+    }).join('\n');
+    return `【定时管家·插件升级】刚升级了 ${done.length} 个插件：\n${list}\n请用一句自然的话告诉主人这次升级了什么，挑一两个重点，不要逐条念版本号。`;
+  }
+
+  private pendingNoticePath(): string {
+    return join(coopDataRoot(), 'home', 'companion', 'worlds', 'model-schedule', 'pending-upgrade.json');
+  }
+
+  private savePendingNotice(text: string): void {
+    try {
+      mkdirSync(dirname(this.pendingNoticePath()), { recursive: true });
+      writeFileSync(this.pendingNoticePath(), JSON.stringify({ text, at: new Date().toISOString() }, null, 1), 'utf8');
+    } catch (e: any) {
+      this.log(`保存升级通知失败：${String(e?.message || e).slice(0, 60)}`);
+    }
+  }
+
+  private async pushUpgradeNotice(text: string): Promise<boolean> {
+    try {
+      const host: any = this.host;
+      if (typeof host?.pushEvent !== 'function') return false;
+      await host.pushEvent({
+        type: 'model-schedule.upgrade',
+        ts: new Date().toISOString(),
+        source: 'model-schedule',
+        origin: 'internal',
+        text,
+        meta: { kind: 'upgrade' },
+      }, { deliver: true });
+      return true;
+    } catch (e: any) {
+      this.log(`推送升级通知失败：${String(e?.message || e).slice(0, 80)}`);
+      return false;
+    }
+  }
+
+  /** 重启前把通知落盘，重启后由 start() 延时补发，避免“刚升完就被重启打断”。 */
+  private async flushPendingNotice(): Promise<void> {
+    const p = this.pendingNoticePath();
+    if (!existsSync(p)) return;
+    try {
+      const j = JSON.parse(readFileSync(p, 'utf8'));
+      const text = String(j?.text || '').trim();
+      if (!text) { unlinkSync(p); return; }
+      if (await this.pushUpgradeNotice(text)) {
+        unlinkSync(p);
+        this.log('升级通知已补发');
+      }
+    } catch (e: any) {
+      this.log(`补发升级通知失败：${String(e?.message || e).slice(0, 60)}`);
+    }
+  }
+
+  private async runPatchScript(): Promise<string> {
+    const script = join(homedir(), 'WorkBuddy', '2026-10-21-19-02-38', 'reapply_plugin_patches.py');
+    if (!existsSync(script)) return `未找到 ${script}`;
+    return await new Promise((resolve) => {
+      execFile('python', [script], { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
+        const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
+        resolve(err ? `失败(${String(err.message).slice(0, 60)}) ${tail}` : `ok ${tail}`.trim());
+      });
+    });
   }
 
   private async setContextWindow(name: string, win: number): Promise<'same' | 'changed'> {

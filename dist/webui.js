@@ -317,6 +317,10 @@ function mountRules(ctx) {
       }
     }
     const ex = r.extra || {};
+    if (ex.upgradeExtensions) {
+      const flags = [ex.upgradeRestart ? "\u91CD\u542F" : "", ex.upgradeNotify === false ? "" : "\u901A\u77E5", ex.upgradePatch === false ? "" : "\u8865\u4E01"].filter(Boolean).join("/");
+      out.push(chip(`\u81EA\u52A8\u5347\u7EA7${flags ? ` ${flags}` : ""}`, "is-accent", "\u68C0\u67E5\u5E76\u5B89\u88C5\u53EF\u5347\u7EA7\u7684 npm \u63D2\u4EF6"));
+    }
     for (const p of ex.launch || []) out.push(chip(`\u542F\u52A8 ${baseName(p)}`, "", p));
     for (const p of ex.kill || []) out.push(chip(`\u5173\u95ED ${baseName(p)}`, "", p));
     return out;
@@ -502,6 +506,34 @@ function mountRules(ctx) {
         commit();
       }, seg));
     }
+    if (r.upgradeOn) {
+      count += 1;
+      const box = el("div", "ms-ctl");
+      const adds = el("div", "ms-acts");
+      adds.append(
+        makeSwitch("\u5347\u7EA7\u540E\u91CD\u542F Coo", r.upgradeRestart, (v) => {
+          r.upgradeRestart = v;
+          markDirty();
+          renderList();
+        }, "\u5347\u7EA7\u5B8C\u6210\u540E\u91CD\u542F\uFF0C\u8BA9\u65B0\u7248\u672C\u7ACB\u5373\u751F\u6548"),
+        makeSwitch("\u5347\u7EA7\u540E\u901A\u77E5 COO", r.upgradeNotify, (v) => {
+          r.upgradeNotify = v;
+          markDirty();
+          renderList();
+        }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u544A\u8BC9\u4E3B\u4EBA\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6"),
+        makeSwitch("qq-final \u81EA\u52A8\u8865\u4E01", r.upgradePatch, (v) => {
+          r.upgradePatch = v;
+          markDirty();
+          renderList();
+        }, "\u5347\u7EA7 qq-final \u540E\u81EA\u52A8\u91CD\u6253\u672C\u5730\u8865\u4E01")
+      );
+      box.append(adds, el("div", "ms-hint", "\u53EA\u5904\u7406 npm \u6765\u6E90\uFF1Bfile:/link: \u672C\u5730\u63D2\u4EF6\u7531\u5BBF\u4E3B\u81EA\u52A8\u8DF3\u8FC7\u3002"));
+      ed.append(actionBlock("\u81EA\u52A8\u5347\u7EA7", () => {
+        r.upgradeOn = false;
+        r.upgradeRestart = false;
+        commit();
+      }, box));
+    }
     if (r.worldsOn) {
       count += 1;
       ed.append(actionBlock("\u63D2\u4EF6\u542F\u505C", () => {
@@ -515,6 +547,7 @@ function mountRules(ctx) {
     if (!r.provider) avail.push({ v: "provider", label: "\u5207\u6362\u6A21\u578B" });
     if (!r.window) avail.push({ v: "window", label: "\u4E0A\u4E0B\u6587\u7A97\u53E3" });
     if (!r.mode) avail.push({ v: "mode", label: "\u7FA4\u6D88\u606F\u63A5\u6536" });
+    if (!r.upgradeOn) avail.push({ v: "upgrade", label: "\u81EA\u52A8\u5347\u7EA7" });
     if (!r.worldsOn) avail.push({ v: "worlds", label: "\u63D2\u4EF6\u542F\u505C" });
     if (avail.length) {
       const add = makeSelect("", [{ v: "", label: "+ \u6DFB\u52A0\u52A8\u4F5C" }, ...avail], (v) => {
@@ -522,6 +555,12 @@ function mountRules(ctx) {
         if (v === "provider") r.provider = active || providers[0] || "";
         if (v === "window") r.window = 131072;
         if (v === "mode") r.mode = "hybrid";
+        if (v === "upgrade") {
+          r.upgradeOn = true;
+          r.upgradeRestart = true;
+          r.upgradeNotify = true;
+          r.upgradePatch = true;
+        }
         if (v === "worlds") r.worldsOn = true;
         commit();
       });
@@ -626,6 +665,10 @@ function mountRules(ctx) {
           onStartPolicy: "always",
           worlds: {},
           worldsOn: false,
+          upgradeOn: false,
+          upgradeRestart: false,
+          upgradeNotify: true,
+          upgradePatch: true,
           extra: {},
           open: true
         });
@@ -657,6 +700,10 @@ function mountRules(ctx) {
         onStartPolicy: r.onStartPolicy === "daily" ? "daily" : "always",
         worlds: r.worlds && typeof r.worlds === "object" ? { ...r.worlds } : {},
         worldsOn: Boolean(r.worlds && Object.keys(r.worlds).length),
+        upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
+        upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
+        upgradeNotify: (r.extra || {}).upgradeNotify !== false,
+        upgradePatch: (r.extra || {}).upgradePatch !== false,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false
       }));
@@ -700,7 +747,22 @@ function mountRules(ctx) {
         onStart: r.onStart === true,
         onStartPolicy: r.onStartPolicy === "daily" ? "daily" : "always",
         worlds: r.worldsOn ? r.worlds || {} : {},
-        extra: r.extra || {}
+        extra: (() => {
+          const base = { ...r.extra || {} };
+          delete base.upgradeExtensions;
+          delete base.upgradeRestart;
+          delete base.upgradeNotify;
+          delete base.upgradePatch;
+          delete base.upgradeSkip;
+          if (!r.upgradeOn) return base;
+          return {
+            ...base,
+            upgradeExtensions: true,
+            ...r.upgradeRestart ? { upgradeRestart: true } : {},
+            ...r.upgradeNotify === false ? { upgradeNotify: false } : {},
+            ...r.upgradePatch === false ? { upgradePatch: false } : {}
+          };
+        })()
       }));
       const d = await run("saveRules", [payload]);
       if (!d?.ok) {
