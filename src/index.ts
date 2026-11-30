@@ -1185,8 +1185,13 @@ export class ModelScheduleWorld {
   private async runPatchScript(): Promise<string> {
     const script = join(homedir(), 'WorkBuddy', '2026-10-21-19-02-38', 'reapply_plugin_patches.py');
     if (!existsSync(script)) return `未找到 ${script}`;
+    const pyCandidates = [
+      'C:/Users/Administrator/AppData/Local/Programs/Python/Python312/python.exe',
+      'python',
+    ];
+    const py = pyCandidates.find((x) => x === 'python' || existsSync(x)) || 'python';
     return await new Promise((resolve) => {
-      execFile('python', [script], { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
+      execFile(py, [script], { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
         const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
         resolve(err ? `失败(${String(err.message).slice(0, 60)}) ${tail}` : `ok ${tail}`.trim());
       });

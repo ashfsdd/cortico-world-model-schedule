@@ -2,6 +2,11 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.9] - 2026-11-30
+
+### 修复
+- qq-final 自动补丁优先用本机 Python 3.12 绝对路径，避免 Coo 的 PATH 里没有 `python` 时补丁失败。
+
 ## [0.3.8] - 2026-11-30
 
 ### 新增
