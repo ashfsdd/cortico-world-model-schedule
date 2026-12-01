@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "Cortico World: 定时管家 —— 按时刻自动切换模型与上下文窗口、开关插件、启停应用；零 token 的本地时间表，支持开机对齐、升级通知与执行记录。",
   "type": "module",
   "main": "./src/index.ts",

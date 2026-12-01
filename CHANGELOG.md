@@ -2,6 +2,11 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.13] - 2026-12-01
+
+### 修复
+- 在 `describe.events` 声明 `model-schedule.upgrade`，消除「事件 type 不在 describe.events 里」的警告，市场自描述也完整。
+
 ## [0.3.12] - 2026-11-30
 
 ### 变更

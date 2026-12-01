@@ -1301,7 +1301,14 @@ export const MODEL_SCHEDULE = {
   defaults: () => ({ ...MODEL_SCHEDULE_DEFAULTS }),
   describe: {
     tools: [],
-    events: [],
+    events: [{
+      type: 'model-schedule.upgrade',
+      description: {
+        zh: '定时管家完成插件升级后的通知，含插件名、版本变化与更新要点。',
+        en: 'Notice after scheduled extension upgrades, with plugin names, version changes and highlights.',
+      },
+      trigger: 'debounce',
+    }],
   },
   create: (ctx: any) => new ModelScheduleWorld(ctx),
 };
