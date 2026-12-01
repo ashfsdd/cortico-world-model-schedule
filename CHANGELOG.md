@@ -2,6 +2,11 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.14] - 2026-12-01
+
+### 修复
+- 按官方 TAGS.md 修正市场标签：移除作者不可声明的 `pal-ai-world` / `coopanion`，以及不适用的 `local` / `internal-state`，只保留 `apps`（启停应用）；keywords 同步移除会被映射成标签的 `companion` / `local`。
+
 ## [0.3.13] - 2026-12-01
 
 ### 修复
