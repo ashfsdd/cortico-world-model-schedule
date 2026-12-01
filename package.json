@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.17",
+  "version": "0.3.18",
   "description": "定时管家会在你设定的时间自动处理桌宠日常：切换模型和上下文大小、开启或关闭插件、启动或关闭应用、定时检查并自动升级插件，升级后还能用气泡提醒你。它不消耗模型额度（0 token），附带一份存在电脑里的本地时间表；Coo 启动时会自动把状态对齐到应该的样子，不会重复执行。更多功能开发中，欢迎提 ISS 和 PR",
   "type": "module",
   "main": "./src/index.ts",
@@ -29,7 +29,8 @@
     "webUiClient": "dist/webui.js",
     "icon": "assets/icon.png",
     "tags": [
-      "apps"
+      "apps",
+      "diagnostics"
     ],
     "locales": {
       "en": {
