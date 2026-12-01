@@ -11,16 +11,19 @@
 7. 发布后 `npm view cortico-world-model-schedule version`
 8. 在 Coo「扩展市场」搜「定时管家」，安装/更新后验证面板与任务执行
 
-## npm 登录
+## 发布方式：GitHub Actions 可信发布
 
-本机当前没有 npm 凭据。发布前需要：
+已配置 npm 可信发布（Trusted publishing）。正常情况下不需要本机 `npm login`：
 
-```bash
-npm login
-npm whoami
-```
+1. 改好版本号、CHANGELOG 和插件简介（`package.json` 的 `description`）。
+2. 跑完本页第 1–5 步的本地检查。
+3. 提交并推送 `master`，然后打标签并推送：`git push origin v0.3.17`。
+4. GitHub Actions 的 `Publish to npm` 会自动发布；到 Actions 页面确认成功。
+5. 发布后在 npm 包设置页确认可信发布状态已从「待验证」变为已验证。
 
-登录后再执行 `npm publish`。`prepublishOnly` 会自动再跑一遍自检 + 类型 + 测试，不过就中止。
+注意：可信发布绑定的是仓库、用户、工作流文件名 `publish.yml`。如果以后改工作流文件名或换仓库，必须同步更新 npm 包设置里的可信发布配置。
+
+如果可信发布暂时不可用，才使用本机 `npm login` + `npm publish` 作为回退。
 
 ## 市场索引
 

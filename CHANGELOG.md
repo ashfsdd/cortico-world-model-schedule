@@ -2,6 +2,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.17] - 2026-12-02
+
+### 变更
+- 发布流程改为 GitHub Actions 可信发布（Trusted publishing），推送 `v*` 标签自动发布。
+- 补充发布说明：不再需要本机 npm 登录，可信发布配置需与工作流文件名保持一致。
+
 ## [0.3.16] - 2026-12-01
 
 ### 变更
