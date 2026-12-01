@@ -17,7 +17,7 @@
 
 1. 改好版本号、CHANGELOG 和插件简介（`package.json` 的 `description`）。
 2. 跑完本页第 1–5 步的本地检查。
-3. 提交并推送 `master`，然后打标签并推送：`git push origin v0.3.17`。
+3. 提交并推送 `master`，然后打标签并推送：`git push origin vX.Y.Z`。
 4. GitHub Actions 的 `Publish to npm` 会自动发布；到 Actions 页面确认成功。
 5. 发布后在 npm 包设置页确认可信发布状态已从「待验证」变为已验证。
 
