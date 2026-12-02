@@ -25,6 +25,7 @@ import { modelScheduleConfigGroup, MODEL_SCHEDULE_DEFAULTS } from './config.ts';
 const API = 'http://127.0.0.1:17788';
 
 type Rule = {
+  /** 时刻 "HH:MM"；只写 onStart:true 时可以留空 = 只在开机执行 */
   at?: string;
   provider?: string;
   context?: Record<string, number>;
@@ -50,6 +51,8 @@ type Rule = {
   upgradeSkip?: string[];
   /** 升级后推一条事件给 COO，让她用气泡告诉主人升了什么 */
   upgradeNotify?: boolean;
+  /** 升级通知详细程度：detailed=列出各插件更新内容；simple=只说升了几个（默认 detailed） */
+  upgradeNotifyMode?: 'detailed' | 'simple';
   /** 升级 qq-final 后自动重打本地补丁 */
   upgradePatch?: boolean;
   /** 开机执行：不管几点，Coo 启动就应用这条（含 launch/kill），默认 false */
@@ -101,6 +104,12 @@ function firedStatePath(): string {
   return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'fired-state.json');
 }
 
+/** 自动升级「每天最多一次」的记账：{ day: "YYYY-MM-DD", at, names } */
+function upgradeStatePath(): string {
+  const root = process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
+  return join(root, 'home', 'companion', 'worlds', 'model-schedule', 'upgrade-state.json');
+}
+
 /** 规则指纹：改了内容就算一条新规则，允许当天重新执行 */
 function ruleKey(r: Rule): string {
   return [
@@ -114,6 +123,7 @@ function ruleKey(r: Rule): string {
     r.upgradeExtensions === true ? 'up' : '',
     r.upgradeRestart === true ? 'restart' : '',
     r.upgradeNotify !== false ? 'notify' : '',
+    r.upgradeNotifyMode === 'simple' ? 'notify-simple' : 'notify-detailed',
     r.upgradePatch === true ? 'patch' : '',
   ].join('|');
 }
@@ -194,7 +204,7 @@ export class ModelScheduleWorld {
     const r0 = this.parseRules();
     const boot = r0.filter((x) => x.onStart).length;
     this.log(`pushEvent=${typeof (host as any)?.pushEvent === 'function' ? 'ok' : 'missing'}`);
-    this.log(`已启动：每 ${this.cfg.checkSec}s 检查一次，任务 ${r0.length} 条（${r0.map((x) => x.at).join('/') || '空'}）${boot ? `，开机任务 ${boot} 条` : ''}`);
+    this.log(`已启动：每 ${this.cfg.checkSec}s 检查一次，任务 ${r0.length} 条（${r0.map((x) => x.at || '仅开机').join('/') || '空'}）${boot ? `，开机任务 ${boot} 条` : ''}`);
   }
 
   async stop(): Promise<void> {
@@ -268,6 +278,7 @@ export class ModelScheduleWorld {
           ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
           ...(r.upgradeSkip && r.upgradeSkip.length ? { upgradeSkip: r.upgradeSkip } : {}),
           ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
+          ...(r.upgradeNotifyMode === 'simple' ? { upgradeNotifyMode: 'simple' } : {}),
           ...(r.upgradePatch === true ? { upgradePatch: true } : {}),
         },
       }));
@@ -324,7 +335,10 @@ export class ModelScheduleWorld {
       const rules: Rule[] = [];
       input.forEach((r) => {
         const at = String(r?.at ?? '').trim();
-        if (!/^\d{2}:\d{2}$/.test(at)) return;
+        const onStartInput = r?.onStart === true;
+        // 只填 onStart:true 时允许不写时刻；纯定时任务仍必须是 HH:MM
+        if (!at && !onStartInput) return;
+        if (at && !/^\d{2}:\d{2}$/.test(at)) return;
         // 按面板回传的 key 找原始任务：只按循环下标找的话，删掉前面一行会把
         // 上一行的 launch/kill 串到这一行（2026-11-28 修）。
         const key = Number(r?.key);
@@ -388,6 +402,8 @@ export class ModelScheduleWorld {
           else delete rule.upgradeRestart;
           if ((ex as any).upgradeNotify === false) rule.upgradeNotify = false;
           else delete rule.upgradeNotify;
+          if ((ex as any).upgradeNotifyMode === 'simple') rule.upgradeNotifyMode = 'simple';
+          else delete rule.upgradeNotifyMode;
           if ((ex as any).upgradePatch === true) rule.upgradePatch = true;
           else delete rule.upgradePatch;
           if (Array.isArray((ex as any).upgradeSkip) && (ex as any).upgradeSkip.length) {
@@ -404,7 +420,7 @@ export class ModelScheduleWorld {
         return { ok: false, message: `写配置失败：${String(e?.message || e).slice(0, 80)}` };
       }
       this.cfg.rulesJson = rulesJson;
-      this.log(`任务已保存：${rules.map((r) => r.at).join('/')}`);
+      this.log(`任务已保存：${rules.map((r) => r.at || '仅开机').join('/')}`);
       return { ok: true, message: `已保存 ${rules.length} 条任务，30 秒内生效` };
     }
 
@@ -448,10 +464,13 @@ export class ModelScheduleWorld {
       const n = i + 1;
       if (!r || typeof r !== 'object') { issues.push(`第 ${n} 条不是对象，已跳过`); return; }
       const at = String(r.at ?? '').trim();
-      if (!at) { issues.push(`第 ${n} 条缺 at（时刻，形如 "22:00"）`); return; }
-      if (!/^\d{2}:\d{2}$/.test(at)) { issues.push(`第 ${n} 条的 at「${at}」格式不对，应为 HH:MM`); return; }
-      const [hh, mm] = at.split(':').map(Number);
-      if (hh > 23 || mm > 59) { issues.push(`第 ${n} 条的 at「${at}」超出范围（00:00–23:59）`); return; }
+      const bootOnly = r.onStart === true;
+      if (!at && !bootOnly) { issues.push(`第 ${n} 条缺 at（时刻，形如 "22:00"）；只写 onStart:true 时才能留空`); return; }
+      if (at && !/^\d{2}:\d{2}$/.test(at)) { issues.push(`第 ${n} 条的 at「${at}」格式不对，应为 HH:MM`); return; }
+      if (at) {
+        const [hh, mm] = at.split(':').map(Number);
+        if (hh > 23 || mm > 59) { issues.push(`第 ${n} 条的 at「${at}」超出范围（00:00–23:59）`); return; }
+      }
       if (r.set !== undefined && (typeof r.set !== 'object' || r.set === null || Array.isArray(r.set))) {
         issues.push(`第 ${n} 条的 set 应该是对象（如 {"worlds.qqbot.receiveMode":"hybrid"}）`);
       }
@@ -493,6 +512,9 @@ export class ModelScheduleWorld {
       if (r.upgradeNotify !== undefined && typeof r.upgradeNotify !== 'boolean') {
         issues.push(`第 ${n} 条的 upgradeNotify 只能是 true/false`);
       }
+      if (r.upgradeNotifyMode !== undefined && r.upgradeNotifyMode !== 'detailed' && r.upgradeNotifyMode !== 'simple') {
+        issues.push(`第 ${n} 条的 upgradeNotifyMode 只能是 "detailed" 或 "simple"`);
+      }
       if (r.upgradePatch !== undefined && typeof r.upgradePatch !== 'boolean') {
         issues.push(`第 ${n} 条的 upgradePatch 只能是 true/false`);
       }
@@ -517,6 +539,7 @@ export class ModelScheduleWorld {
         upgradeRestart: r.upgradeRestart === true,
         upgradeSkip: Array.isArray(r.upgradeSkip) ? r.upgradeSkip.map((x: any) => String(x)) : [],
         upgradeNotify: r.upgradeNotify !== false,
+        upgradeNotifyMode: r.upgradeNotifyMode === 'simple' ? 'simple' : 'detailed',
         upgradePatch: r.upgradePatch === true,
       });
     });
@@ -622,7 +645,8 @@ export class ModelScheduleWorld {
    *   07:00 → 06:00 开语音生效；21:00 → 20:00 关语音生效。
    */
   private mergeState(rules: Rule[], nowMin?: number): { rule: Rule; from: string[] } | null {
-    const ordered = this.orderedByTime(rules.filter((r) => r.enabled !== false && hasStateAction(r)));
+    // 仅开机任务没有时刻，不能参与「最近 24 小时状态合成」；它由 onStart 单独执行
+    const ordered = this.orderedByTime(rules.filter((r) => r.enabled !== false && r.at && /^\d{2}:\d{2}$/.test(String(r.at)) && hasStateAction(r)));
     if (!ordered.length) return null;
     const now = nowMin ?? this.nowMinutes();
     const toMin = (at: string) => {
@@ -712,6 +736,7 @@ export class ModelScheduleWorld {
       upgradeExtensions: r.upgradeExtensions === true,
       upgradeRestart: r.upgradeRestart === true,
       upgradeNotify: r.upgradeNotify !== false,
+      upgradeNotifyMode: r.upgradeNotifyMode === 'simple' ? 'simple' : 'detailed',
       upgradePatch: r.upgradePatch === true,
       upgradeSkip: [...(r.upgradeSkip || [])],
     };
@@ -803,6 +828,8 @@ export class ModelScheduleWorld {
     const now = new Date();
     let best: { rule: Rule; t: number } | null = null;
     for (const r of rules) {
+      // 只写 onStart:true、不写时刻的任务没有「下一次」；不要把它算进倒计时
+      if (!r.at || !/^\d{2}:\d{2}$/.test(String(r.at))) continue;
       const [h, m] = String(r.at).split(':').map(Number);
       const d = new Date(now);
       d.setHours(h, m, 0, 0);
@@ -875,6 +902,7 @@ export class ModelScheduleWorld {
           rule.upgradeSkip || [],
           rule.upgradeNotify !== false,
           rule.upgradePatch === true,
+          rule.upgradeNotifyMode === 'simple' ? 'simple' : 'detailed',
         )));
       }
       // 应用开关：先关后开（同一条规则里可以「重启某个应用」）
@@ -1058,19 +1086,54 @@ export class ModelScheduleWorld {
     return out;
   }
 
+  /** 读取自动升级「每天最多一次」记账。 */
+  private loadUpgradeState(): { day?: string; at?: string; names?: string[] } {
+    try {
+      const j = JSON.parse(readFileSync(upgradeStatePath(), 'utf8'));
+      return j && typeof j === 'object' ? j : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveUpgradeState(done: Array<{ name: string; from: string; to: string; note: string }>): void {
+    try {
+      mkdirSync(dirname(upgradeStatePath()), { recursive: true });
+      writeFileSync(upgradeStatePath(), JSON.stringify({
+        day: ymd(new Date()),
+        at: new Date().toISOString(),
+        names: done.map((x) => x.name),
+      }, null, 2), 'utf8');
+    } catch (e: any) {
+      this.log(`升级记账写入失败：${String(e?.message || e).slice(0, 60)}`);
+    }
+  }
+
   /**
    * 定时检查 Coo 可升级插件并自动安装。
    * 只走宿主 /api/extensions/updates —— 它已经跳过 file:/link:/workspace: 本地包，
-   * 所以本机开发版（live-cue）不会被覆盖。默认不重启；需要重启时由规则显式开 upgradeRestart。
+   * 所以本机开发版（live-cue）不会被覆盖。
+   *
+   * 两处限流/收敛：
+   *   - 同一个自然日最多真正升级一次；开机和 19:00 定时任务不会连续升两遍。
+   *   - 所有插件安装完、补丁打完，最后统一重启一次；不按插件逐个重启。
    */
-  private async upgradeExtensions(restart: boolean, skip: string[] = [], notify = true, patch = true): Promise<string[]> {
+  private async upgradeExtensions(restart: boolean, skip: string[] = [], notify = true, patch = true, notifyMode: 'detailed' | 'simple' = 'detailed'): Promise<string[]> {
     try {
+      const today = ymd(new Date());
+      const state = this.loadUpgradeState();
+      if (state.day === today) {
+        const names = Array.isArray(state.names) && state.names.length ? `（${state.names.slice(0, 3).join('、')}）` : '';
+        return [`今天已自动升级过${names}，跳过（每天最多一次）`];
+      }
+
       const d: any = await this.get('/api/extensions/updates');
       const all = Array.isArray(d?.updates) ? d.updates : [];
       const skipSet = new Set(skip.map((x) => String(x).trim()).filter(Boolean));
       const ups = all.filter((u: any) => !skipSet.has(String(u?.name || '').trim()));
       const skipped = all.length - ups.length;
       if (!ups.length) return [`插件无需升级${skipped ? `（跳过 ${skipped} 个）` : ''}${Array.isArray(d?.errors) && d.errors.length ? `(${d.errors.length} 个检查失败)` : ''}`];
+
       const out: string[] = [];
       const done: Array<{ name: string; from: string; to: string; note: string }> = [];
       for (const u of ups) {
@@ -1086,34 +1149,35 @@ export class ModelScheduleWorld {
       }
       out.push(`升级 ${done.length}/${ups.length}${skipped ? `（跳过 ${skipped} 个）` : ''}`);
       if (!done.length) return out;
+      this.saveUpgradeState(done);
 
       let patchedQQ = false;
       let patchedGsv = false;
       if (patch && done.some((x) => x.name.includes('qq-final'))) {
-        const p = await this.runPatchScript();
+        const r = await this.runPatchScript();
         patchedQQ = true;
-        out.push(`qq-final 补丁：${p}`);
+        out.push(`qq-final 补丁：${r}`);
       }
       if (patch && done.some((x) => x.name.includes('gpt-sovits'))) {
-        const p = await this.runGsvPatchScript();
+        const r = await this.runGsvPatchScript();
         patchedGsv = true;
-        out.push(`gsv 缓冲补丁：${p}`);
+        out.push(`gsv 缓冲补丁：${r}`);
       }
 
-      const msg = notify ? this.buildUpgradeNotice(done) : '';
+      const msg = notify ? this.buildUpgradeNotice(done, notifyMode, restart) : '';
       if (restart) {
         if (msg) this.savePendingNotice(msg);
         const r = await this.post('/api/run/restart', {});
-        out.push(r.ok ? '重启后加载' : `重启失败 ${r.status}`);
+        out.push(r.ok ? '全部升级完成，统一重启一次' : `统一重启失败 ${r.status}`);
       } else {
         if (msg) out.push(await this.pushUpgradeNotice(msg) ? '已通知 COO' : '通知 COO 失败（宿主不支持）');
-        if (patchedQQ) {
-          const r = await this.restartWorlds(['qqbot']);
-          out.push(`补丁后重启 ${r.join(' ')}`);
-        }
-        if (patchedGsv) {
-          const r = await this.restartWorlds(['gpt-sovits']);
-          out.push(`gsv 补丁后重启 ${r.join(' ')}`);
+        // 补丁必须重载对应插件；等所有补丁都打完，再一次性提交重启列表。
+        const restartIds: string[] = [];
+        if (patchedQQ) restartIds.push('qqbot');
+        if (patchedGsv) restartIds.push('gpt-sovits');
+        if (restartIds.length) {
+          const r = await this.restartWorlds(Array.from(new Set(restartIds)));
+          out.push(`补丁后统一重启 ${r.join(' ')}`);
         }
       }
       return out;
@@ -1137,24 +1201,39 @@ export class ModelScheduleWorld {
         if (/^##\s+/.test(lines[i])) break;
         body.push(lines[i]);
       }
-      const points = body
-        .filter((x) => /^\s*[-*]\s+/.test(x))
-        .map((x) => x.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim())
-        .filter(Boolean)
-        .slice(0, 3);
-      const s = points.join('；');
-      return s.length > 260 ? `${s.slice(0, 257)}…` : s;
+      let section = '';
+      const points: string[] = [];
+      for (const line of body) {
+        const h = line.match(/^###\s+(.+?)\s*$/);
+        if (h) { section = h[1].replace(/#+$/, '').trim(); continue; }
+        if (!/^\s*[-*]\s+/.test(line)) continue;
+        const point = line.replace(/^\s*[-*]\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
+        if (!point) continue;
+        const label = section && !/^(变更|更新|change|changelog)$/i.test(section) ? `${section}：` : '';
+        points.push(`${label}${point}`);
+      }
+      const s = points.slice(0, 4).join('；');
+      return s.length > 320 ? `${s.slice(0, 317)}…` : s;
     } catch {
       return '';
     }
   }
 
-  private buildUpgradeNotice(done: Array<{ name: string; from: string; to: string; note: string }>): string {
-    const list = done.slice(0, 5).map((x) => {
-      const short = x.name.replace(/^@[^/]+\//, '').replace(/^cortico-world-/, '');
-      return `- ${short} ${x.from}→${x.to}${x.note ? `：${x.note}` : ''}`;
+  private buildUpgradeNotice(
+    done: Array<{ name: string; from: string; to: string; note: string }>,
+    mode: 'detailed' | 'simple' = 'detailed',
+    restarted = false,
+  ): string {
+    const shortName = (name: string): string => name.replace(/^@[^/]+\//, '').replace(/^cortico-world-/, '');
+    const names = done.map((x) => shortName(x.name)).join('、');
+    if (mode === 'simple') {
+      return `【定时管家·插件升级】刚统一升级了 ${done.length} 个插件：${names}。${restarted ? 'Coo 已统一重启一次。' : ''}请用一句自然的话告诉主人这次升级了哪些插件，不要逐条念版本号。`;
+    }
+    const list = done.slice(0, 6).map((x) => {
+      const detail = x.note || '版本更新（说明未提供）';
+      return `- ${shortName(x.name)} ${x.from}→${x.to}：${detail}`;
     }).join('\n');
-    return `【定时管家·插件升级】刚升级了 ${done.length} 个插件：\n${list}\n请用一句自然的话告诉主人这次升级了什么，挑一两个重点，不要逐条念版本号。`;
+    return `【定时管家·插件升级】本次统一升级了 ${done.length} 个插件：\n${list}\n${restarted ? '所有插件装完后已统一重启一次，新版本已生效。\n' : ''}请用一段自然的话告诉主人：这次升级了哪些插件、各自更新了什么功能、修复或优化；挑重点，不要逐条念版本号。`;
   }
 
   private pendingNoticePath(): string {

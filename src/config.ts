@@ -66,7 +66,7 @@ const T = {
     enabled: { t: '启用定时管家' },
     checkSec: { t: '检查间隔（秒）', d: '每隔这么久看一次时钟。30 秒够用，别小于 10。' },
     catchUp: { t: '启动时对齐', d: 'Coo 启动时把最近 24 小时的任务合成「现在应该是什么状态」，只应用一次：早上开机自动开语音包，晚上开机保持关闭，不会先开再关白折腾。启动应用这类一次性动作不重放。' },
-    rules: { t: '任务表（JSON）', d: '数组，每项字段都可选，至少写一个动作：\n· at：时刻 "HH:MM"（必填）\n· provider：切到哪个模型供应商\n· context：改上下文窗口，如 {"provider-a": 131072}\n· set：改任意配置项，key 写完整路径\n· restart：改完要重启哪些插件，如 ["qqbot"]\n· worlds：到点开关 World 插件，如 {"gpt-sovits": false}（true=启用）\n· launch：到点启动应用，如 ["C:/app/wps.exe"] 或 ["appsfolder:<AppID>"]\n· kill：到点关闭进程（默认优雅关闭），如 ["wps.exe"]\n· onStart：true = 不管几点，Coo 启动就执行这条\n· enabled：单条开关，写 false 就完全不执行\n同一分钟命中多条按顺序执行。' },
+    rules: { t: '任务表（JSON）', d: '数组，每项字段都可选，至少写一个动作：\n· at：时刻 "HH:MM"（普通任务必填；只写 onStart:true 时可以留空 = 只在开机执行）\n· provider：切到哪个模型供应商\n· context：改上下文窗口，如 {"provider-a": 131072}\n· set：改任意配置项，key 写完整路径\n· restart：改完要重启哪些插件，如 ["qqbot"]\n· worlds：到点开关 World 插件，如 {"gpt-sovits": false}（true=启用）\n· launch：到点启动应用，如 ["C:/app/wps.exe"] 或 ["appsfolder:<AppID>"]\n· kill：到点关闭进程（默认优雅关闭），如 ["wps.exe"]\n· onStart：true = 不管几点，Coo 启动就执行这条；at 留空即「仅开机」\n· onStartPolicy："daily" = 每个自然日最多一次（开机任务建议用）\n· upgradeNotifyMode："detailed"（详细，列出更新内容）或 "simple"（简洁，只说升了几个）\n· enabled：单条开关，写 false 就完全不执行\n自动升级同一自然日最多真正执行一次；所有插件装完只统一重启一次。' },
   },
   en: {
     title: 'Scheduler',
@@ -74,7 +74,7 @@ const T = {
     enabled: { t: 'Enable scheduler' },
     checkSec: { t: 'Check interval (s)', d: 'How often to look at the clock. 30s is fine, do not go below 10.' },
     catchUp: { t: 'Align on start', d: 'On Coo start, merge the last 24h of state tasks into one desired state and apply it once. One-shot app launches are not replayed.' },
-    rules: { t: 'Tasks (JSON)', d: 'Array; every field optional except at:\n· at: "HH:MM"\n· provider: switch provider\n· context: { "name": window }\n· set: { "worlds.qqbot.receiveMode": "hybrid" } — any full config path\n· restart: ["qqbot"]\n· worlds: { "gpt-sovits": false } — enable/disable World plugins\n· launch: ["C:/app/wps.exe"] or ["appsfolder:<AppID>"]\n· kill: ["wps.exe"] — graceful by default; killForce:true to force\n· onStart: true — always run when Coo starts\n· enabled: false — skip this rule' },
+    rules: { t: 'Tasks (JSON)', d: 'Array; every field optional except at:\n· at: "HH:MM" (required for timed tasks; leave empty with onStart:true for boot-only)\n· provider: switch provider\n· context: { "name": window }\n· set: { "worlds.qqbot.receiveMode": "hybrid" } — any full config path\n· restart: ["qqbot"]\n· worlds: { "gpt-sovits": false } — enable/disable World plugins\n· launch: ["C:/app/wps.exe"] or ["appsfolder:<AppID>"]\n· kill: ["wps.exe"] — graceful by default; killForce:true to force\n· onStart: true — run when Coo starts; leave at empty for boot-only\n· onStartPolicy: "daily" — at most once per calendar day\n· upgradeNotifyMode: "detailed" | "simple"\n· enabled: false — skip this rule' },
   },
 };
 

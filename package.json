@@ -1,7 +1,7 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.18",
-  "description": "定时管家会在你设定的时间自动处理桌宠日常：切换模型和上下文大小、开启或关闭插件、启动或关闭应用、定时检查并自动升级插件，升级后还能用气泡提醒你。它不消耗模型额度（0 token），附带一份存在电脑里的本地时间表；Coo 启动时会自动把状态对齐到应该的样子，不会重复执行。更多功能开发中，欢迎提 ISS 和 PR",
+  "version": "0.3.19",
+  "description": "定时管家会在你设定的时间或开机时自动处理桌宠日常：切换模型和上下文大小、开启或关闭插件、启动或关闭应用；支持仅开机执行、自动升级插件每天最多一次，所有插件更新完统一重启一次，并可用详细/简洁气泡通知。它不消耗模型额度（0 token），附带一份存在电脑里的本地时间表；Coo 启动时会自动把状态对齐。更多功能开发中，欢迎提 ISS 和 PR",
   "type": "module",
   "main": "./src/index.ts",
   "license": "MIT",
@@ -35,7 +35,7 @@
     "locales": {
       "en": {
         "displayName": "Model Schedule",
-        "description": "A local timetable that switches models and context windows, toggles plugins, launches/closes apps, and can fully auto-upgrade plugins with bubble notices. Zero token use, boot-time state alignment. More features are coming; issues and PRs are welcome."
+        "description": "A local timetable that switches models and context windows, toggles plugins, and launches/closes apps. Supports boot-only tasks, at most one plugin upgrade per day, a single unified restart after all upgrades, and detailed or simple upgrade notices. Zero token use, boot-time state alignment. Issues and PRs are welcome."
       }
     }
   },

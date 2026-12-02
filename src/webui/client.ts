@@ -31,6 +31,7 @@ type RuleRow = {
   upgradeOn: boolean;
   upgradeRestart: boolean;
   upgradeNotify: boolean;
+  upgradeNotifyMode: 'detailed' | 'simple';
   upgradePatch: boolean;
   /** 原样保留、面板不编辑的字段（launch/kill），保存时不能丢 */
   extra?: Record<string, unknown>;
@@ -524,9 +525,12 @@ function mountRules(ctx: WebUiPanelContext): void {
     time.style.width = '96px';
     time.addEventListener('change', () => {
       r.at = time.value;
+      // 清空时间 = 只在开机执行；自动打开开机执行，避免保存时被判成缺时间
+      if (!r.at) r.onStart = true;
       markDirty();
+      renderList();
     });
-    timeLab.append(document.createTextNode('时间'), time);
+    timeLab.append(document.createTextNode('时间'), time, el('span', 'ms-hint', '留空=仅开机'));
 
     top.append(
       timeLab,
@@ -598,8 +602,25 @@ function mountRules(ctx: WebUiPanelContext): void {
       const box = el('div', 'ms-ctl');
       const adds = el('div', 'ms-acts');
       adds.append(
-        makeSwitch('升级后重启 Coo', r.upgradeRestart, (v) => { r.upgradeRestart = v; markDirty(); renderList(); }, '升级完成后重启，让新版本立即生效'),
+        makeSwitch('升级后重启 Coo', r.upgradeRestart, (v) => { r.upgradeRestart = v; markDirty(); renderList(); }, '所有插件装完后统一重启一次，让新版本立即生效'),
         makeSwitch('升级后通知 COO', r.upgradeNotify, (v) => { r.upgradeNotify = v; markDirty(); renderList(); }, '让 Coo 用气泡告诉主人升了哪些插件'),
+      );
+      if (r.upgradeNotify) {
+        const noteRow = el('div', 'ms-ctl');
+        noteRow.append(
+          el('span', 'ms-hint', '通知内容'),
+          makeSeg(r.upgradeNotifyMode, [
+            { v: 'detailed', label: '详细' },
+            { v: 'simple', label: '简洁' },
+          ], (v) => {
+            r.upgradeNotifyMode = v === 'simple' ? 'simple' : 'detailed';
+            markDirty();
+            renderList();
+          }),
+        );
+        adds.append(noteRow);
+      }
+      adds.append(
         makeSwitch('本地补丁脚本', r.upgradePatch, (v) => { r.upgradePatch = v; markDirty(); renderList(); }, '需把脚本放在 worlds/model-schedule/patches；没有脚本会自动跳过'),
       );
       box.append(adds, el('div', 'ms-hint', '只处理 npm 来源；file:/link: 本地插件由宿主自动跳过。'));
@@ -627,7 +648,7 @@ function mountRules(ctx: WebUiPanelContext): void {
         if (v === 'provider') r.provider = active || providers[0] || '';
         if (v === 'window') r.window = 131072;
         if (v === 'mode') r.mode = 'hybrid';
-        if (v === 'upgrade') { r.upgradeOn = true; r.upgradeRestart = true; r.upgradeNotify = true; r.upgradePatch = false; }
+        if (v === 'upgrade') { r.upgradeOn = true; r.upgradeRestart = true; r.upgradeNotify = true; r.upgradeNotifyMode = 'detailed'; r.upgradePatch = false; }
         if (v === 'worlds') r.worldsOn = true;
         commit();
       });
@@ -656,7 +677,7 @@ function mountRules(ctx: WebUiPanelContext): void {
     card.dataset.off = r.enabled ? '0' : '1';
 
     const head = el('div', 'ms-head');
-    head.append(el('span', 'ms-dot'), el('span', 'ms-time', r.at || '--:--'));
+    head.append(el('span', 'ms-dot'), el('span', 'ms-time', r.at || (r.onStart ? '仅开机' : '--:--')));
     const chips = el('div', 'ms-chips');
     const list = actionChips(r);
     if (r.onStart) {
@@ -744,6 +765,7 @@ function mountRules(ctx: WebUiPanelContext): void {
           upgradeOn: false,
           upgradeRestart: false,
           upgradeNotify: true,
+          upgradeNotifyMode: 'detailed',
           upgradePatch: false,
           extra: {},
           open: true,
@@ -777,6 +799,7 @@ function mountRules(ctx: WebUiPanelContext): void {
         upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
         upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
         upgradeNotify: (r.extra || {}).upgradeNotify !== false,
+        upgradeNotifyMode: (r.extra || {}).upgradeNotifyMode === 'simple' ? 'simple' : 'detailed',
         upgradePatch: (r.extra || {}).upgradePatch === true,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false,
@@ -799,8 +822,13 @@ function mountRules(ctx: WebUiPanelContext): void {
     if (saving) { pendingSave = true; return; }
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     for (const r of rows) {
-      if (!/^\d{2}:\d{2}$/.test(r.at)) {
-        msg.error(`时间格式不对：${r.at}（要 HH:MM）`);
+      if (!r.at && !r.onStart) {
+        msg.error('时间留空时，请打开「开机执行」；否则这条任务不会执行');
+        saveHint.textContent = '未保存：仅开机任务缺开机执行';
+        return;
+      }
+      if (r.at && !/^\d{2}:\d{2}$/.test(r.at)) {
+        msg.error(`时间格式不对：${r.at}（要 HH:MM；只开机执行可留空）`);
         saveHint.textContent = '未保存：时间格式不对';
         return;
       }
@@ -830,6 +858,7 @@ function mountRules(ctx: WebUiPanelContext): void {
             upgradeExtensions: true,
             ...(r.upgradeRestart ? { upgradeRestart: true } : {}),
             ...(r.upgradeNotify === false ? { upgradeNotify: false } : {}),
+            ...(r.upgradeNotifyMode === 'simple' ? { upgradeNotifyMode: 'simple' } : {}),
             ...(r.upgradePatch ? { upgradePatch: true } : {}),
           };
         })(),

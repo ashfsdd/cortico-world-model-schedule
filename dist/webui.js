@@ -418,9 +418,11 @@ function mountRules(ctx) {
     time.style.width = "96px";
     time.addEventListener("change", () => {
       r.at = time.value;
+      if (!r.at) r.onStart = true;
       markDirty();
+      renderList();
     });
-    timeLab.append(document.createTextNode("\u65F6\u95F4"), time);
+    timeLab.append(document.createTextNode("\u65F6\u95F4"), time, el("span", "ms-hint", "\u7559\u7A7A=\u4EC5\u5F00\u673A"));
     top.append(
       timeLab,
       makeSwitch("\u542F\u7528", r.enabled, (v) => {
@@ -515,12 +517,29 @@ function mountRules(ctx) {
           r.upgradeRestart = v;
           markDirty();
           renderList();
-        }, "\u5347\u7EA7\u5B8C\u6210\u540E\u91CD\u542F\uFF0C\u8BA9\u65B0\u7248\u672C\u7ACB\u5373\u751F\u6548"),
+        }, "\u6240\u6709\u63D2\u4EF6\u88C5\u5B8C\u540E\u7EDF\u4E00\u91CD\u542F\u4E00\u6B21\uFF0C\u8BA9\u65B0\u7248\u672C\u7ACB\u5373\u751F\u6548"),
         makeSwitch("\u5347\u7EA7\u540E\u901A\u77E5 COO", r.upgradeNotify, (v) => {
           r.upgradeNotify = v;
           markDirty();
           renderList();
-        }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u544A\u8BC9\u4E3B\u4EBA\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6"),
+        }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u544A\u8BC9\u4E3B\u4EBA\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6")
+      );
+      if (r.upgradeNotify) {
+        const noteRow = el("div", "ms-ctl");
+        noteRow.append(
+          el("span", "ms-hint", "\u901A\u77E5\u5185\u5BB9"),
+          makeSeg(r.upgradeNotifyMode, [
+            { v: "detailed", label: "\u8BE6\u7EC6" },
+            { v: "simple", label: "\u7B80\u6D01" }
+          ], (v) => {
+            r.upgradeNotifyMode = v === "simple" ? "simple" : "detailed";
+            markDirty();
+            renderList();
+          })
+        );
+        adds.append(noteRow);
+      }
+      adds.append(
         makeSwitch("\u672C\u5730\u8865\u4E01\u811A\u672C", r.upgradePatch, (v) => {
           r.upgradePatch = v;
           markDirty();
@@ -559,6 +578,7 @@ function mountRules(ctx) {
           r.upgradeOn = true;
           r.upgradeRestart = true;
           r.upgradeNotify = true;
+          r.upgradeNotifyMode = "detailed";
           r.upgradePatch = false;
         }
         if (v === "worlds") r.worldsOn = true;
@@ -585,7 +605,7 @@ function mountRules(ctx) {
     card.dataset.open = r.open ? "1" : "0";
     card.dataset.off = r.enabled ? "0" : "1";
     const head = el("div", "ms-head");
-    head.append(el("span", "ms-dot"), el("span", "ms-time", r.at || "--:--"));
+    head.append(el("span", "ms-dot"), el("span", "ms-time", r.at || (r.onStart ? "\u4EC5\u5F00\u673A" : "--:--")));
     const chips = el("div", "ms-chips");
     const list = actionChips(r);
     if (r.onStart) {
@@ -668,6 +688,7 @@ function mountRules(ctx) {
           upgradeOn: false,
           upgradeRestart: false,
           upgradeNotify: true,
+          upgradeNotifyMode: "detailed",
           upgradePatch: false,
           extra: {},
           open: true
@@ -703,6 +724,7 @@ function mountRules(ctx) {
         upgradeOn: Boolean((r.extra || {}).upgradeExtensions),
         upgradeRestart: Boolean((r.extra || {}).upgradeRestart),
         upgradeNotify: (r.extra || {}).upgradeNotify !== false,
+        upgradeNotifyMode: (r.extra || {}).upgradeNotifyMode === "simple" ? "simple" : "detailed",
         upgradePatch: (r.extra || {}).upgradePatch === true,
         extra: r.extra || {},
         open: preserveOpen ? openAts.has(r.at) : false
@@ -729,8 +751,13 @@ function mountRules(ctx) {
       saveTimer = null;
     }
     for (const r of rows) {
-      if (!/^\d{2}:\d{2}$/.test(r.at)) {
-        msg.error(`\u65F6\u95F4\u683C\u5F0F\u4E0D\u5BF9\uFF1A${r.at}\uFF08\u8981 HH:MM\uFF09`);
+      if (!r.at && !r.onStart) {
+        msg.error("\u65F6\u95F4\u7559\u7A7A\u65F6\uFF0C\u8BF7\u6253\u5F00\u300C\u5F00\u673A\u6267\u884C\u300D\uFF1B\u5426\u5219\u8FD9\u6761\u4EFB\u52A1\u4E0D\u4F1A\u6267\u884C");
+        saveHint.textContent = "\u672A\u4FDD\u5B58\uFF1A\u4EC5\u5F00\u673A\u4EFB\u52A1\u7F3A\u5F00\u673A\u6267\u884C";
+        return;
+      }
+      if (r.at && !/^\d{2}:\d{2}$/.test(r.at)) {
+        msg.error(`\u65F6\u95F4\u683C\u5F0F\u4E0D\u5BF9\uFF1A${r.at}\uFF08\u8981 HH:MM\uFF1B\u53EA\u5F00\u673A\u6267\u884C\u53EF\u7559\u7A7A\uFF09`);
         saveHint.textContent = "\u672A\u4FDD\u5B58\uFF1A\u65F6\u95F4\u683C\u5F0F\u4E0D\u5BF9";
         return;
       }
@@ -760,6 +787,7 @@ function mountRules(ctx) {
             upgradeExtensions: true,
             ...r.upgradeRestart ? { upgradeRestart: true } : {},
             ...r.upgradeNotify === false ? { upgradeNotify: false } : {},
+            ...r.upgradeNotifyMode === "simple" ? { upgradeNotifyMode: "simple" } : {},
             ...r.upgradePatch ? { upgradePatch: true } : {}
           };
         })()

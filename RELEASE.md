@@ -29,6 +29,8 @@
 
 Coo 扩展市场读 npm registry，索引由官方 Action 扫描 `cortico-world` 关键词与 `cortico` 元数据生成。
 
+**同步频率（2026-12-03 起）**：同一个包每天最多提一次 `[sync]` issue；多个包同一天发布时，合并成一条 issue（官方最多支持 10 个包名）。不要每个版本都刷一条。
+
 包内需要：
 
 - `keywords` 含 `cortico-world`

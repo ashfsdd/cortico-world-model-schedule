@@ -8,7 +8,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DEFAULT_RULES, MODEL_SCHEDULE_DEFAULTS } from '../src/config.ts';
+
+// 所有测试都写到临时数据目录，避免污染真实的 Coo 升级/执行记账
+process.env.COOPANION_DATA = mkdtempSync(join(tmpdir(), 'sched-test-'));
+const clearUpgradeState = (): void => {
+  rmSync(join(String(process.env.COOPANION_DATA), 'home', 'companion', 'worlds', 'model-schedule', 'upgrade-state.json'), { force: true });
+};
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -338,6 +347,7 @@ test('启动对齐：同一组规则按当前时刻合成（07:00 开语音 / 21
 });
 
 test('插件升级动作：只安装宿主报告的 npm 更新，默认不重启', async () => {
+  clearUpgradeState();
   const realFetch = globalThis.fetch;
   const calls: string[] = [];
   globalThis.fetch = (async (url: any, init: any) => {
@@ -390,6 +400,7 @@ test('手动开启语音不受定时管家低内存闸门影响', async () => {
 });
 
 test('插件升级跳过名单：有本地补丁的包不自动升级', async () => {
+  clearUpgradeState();
   const realFetch = globalThis.fetch;
   const installed: string[] = [];
   globalThis.fetch = (async (url: any, init: any) => {
@@ -480,4 +491,75 @@ test('开机执行：自动升级动作不会被当成「无事可做」跳过',
   assert.equal(g.rule.upgradeExtensions, true);
   assert.equal(g.rule.upgradeRestart, true);
   assert.equal(w.hasAnyAction(g.rule), true);
+});
+
+// ── 仅开机 / 每日升级限流 / 统一重启（2026-12-02 加）──────────
+
+test('校验：只写 onStart、不写 at = 仅开机任务，允许', () => {
+  const r = validate('[{"onStart":true,"upgradeExtensions":true}]');
+  assert.equal(r.issues.length, 0);
+  assert.equal(r.rules.length, 1);
+  assert.equal(r.rules[0].at, '');
+  assert.equal(r.rules[0].onStart, true);
+});
+
+test('保存：仅开机任务可以不带时间', async () => {
+  const json = JSON.stringify([{ at: '06:00' }]);
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: json } });
+  let saved = '';
+  w.ctx = { cfg: { rulesJson: json }, persist: (p: any) => { saved = p.rulesJson; } };
+  const out = await w.invokePanel('rules', 'saveRules', [[{
+    key: 0, at: '', provider: '', window: 0, mode: '', enabled: true,
+    onStart: true, onStartPolicy: 'always', worlds: {}, extra: {},
+  }]]);
+  assert.equal(out.ok, true);
+  assert.equal(JSON.parse(saved)[0].at, '');
+  assert.equal(JSON.parse(saved)[0].onStart, true);
+});
+
+test('下次任务：仅开机任务不参与倒计时', () => {
+  const w: any = new ModelScheduleWorld({ cfg: { rulesJson: JSON.stringify([{ onStart: true, launch: ['C:/app/wps.exe'] }]) } });
+  assert.equal(w.nextRule(), null);
+});
+
+test('自动升级：同一天第二次直接跳过，不重复安装', async () => {
+  clearUpgradeState();
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  let installs = 0;
+  w.get = async () => ({ updates: [{ name: 'cortico-world-demo', installedVersion: '1.0.0', latestVersion: '1.1.0' }], errors: [] });
+  w.post = async (p: string) => {
+    if (p === '/api/extensions/install') installs += 1;
+    return { ok: true, status: 200 };
+  };
+  const first = await w.upgradeExtensions(false);
+  const second = await w.upgradeExtensions(false);
+  assert.equal(installs, 1);
+  assert.ok(first.some((x: string) => x.includes('1.0.0→1.1.0')));
+  assert.ok(second.some((x: string) => x.includes('今天已自动升级过')));
+});
+
+test('自动升级：全部装完后只统一重启一次', async () => {
+  clearUpgradeState();
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const posts: string[] = [];
+  w.get = async () => ({ updates: [
+    { name: 'cortico-world-a', installedVersion: '1.0.0', latestVersion: '1.1.0' },
+    { name: 'cortico-world-b', installedVersion: '1.0.0', latestVersion: '1.1.0' },
+  ], errors: [] });
+  w.post = async (p: string) => { posts.push(p); return { ok: true, status: 200 }; };
+  const out = await w.upgradeExtensions(true, [], false, false, 'detailed');
+  assert.equal(posts.filter((p) => p === '/api/run/restart').length, 1, '只重启一次 Coo');
+  assert.equal(posts.filter((p) => p === '/api/worlds/restart').length, 0, '不要逐个插件重启');
+  assert.ok(out.some((x: string) => x.includes('统一重启一次')));
+});
+
+test('升级通知：详细模式列更新内容，简洁模式只说插件名', () => {
+  const w: any = new ModelScheduleWorld({ cfg: {} });
+  const done = [{ name: 'cortico-world-a', from: '1.0.0', to: '1.1.0', note: '新增：气泡通知' }];
+  const detailed = w.buildUpgradeNotice(done, 'detailed', true);
+  const simple = w.buildUpgradeNotice(done, 'simple', true);
+  assert.match(detailed, /新增：气泡通知/);
+  assert.match(detailed, /统一重启一次/);
+  assert.match(simple, /刚统一升级了 1 个插件/);
+  assert.doesNotMatch(simple, /新增：气泡通知/);
 });
