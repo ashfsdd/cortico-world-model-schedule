@@ -272,6 +272,21 @@ function mountRules(ctx) {
   const ui = ctx.ui;
   ensureStyle(ctx.root);
   const wrap = el("div", "ms-wrap");
+  const rootEl = ctx.root;
+  rootEl.style.minHeight = "0";
+  rootEl.style.overflow = "hidden";
+  const hostSlot = rootEl.closest(".panelslot");
+  if (hostSlot) {
+    hostSlot.style.overflow = "hidden";
+    hostSlot.style.scrollbarGutter = "auto";
+  }
+  wrap.style.height = "100%";
+  wrap.style.maxHeight = "100%";
+  wrap.style.overflowY = "auto";
+  wrap.style.overflowX = "hidden";
+  wrap.style.overscrollBehavior = "contain";
+  wrap.style.scrollbarGutter = "stable";
+  wrap.style.paddingRight = "4px";
   ctx.root.append(wrap);
   const hero = el("div", "ms-hero");
   const listBox = el("div", "ms-list");

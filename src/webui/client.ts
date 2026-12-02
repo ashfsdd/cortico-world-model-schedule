@@ -361,6 +361,24 @@ function mountRules(ctx: WebUiPanelContext): void {
   ensureStyle(ctx.root as HTMLElement);
 
   const wrap = el('div', 'ms-wrap');
+  // 宿主有时把面板槽设成 overflow:hidden（World 页尤其明显），
+  // 光靠外层滚动条会出现「看得到、拖不动、滚轮没反应」。这里由面板自己滚。
+  const rootEl = ctx.root as HTMLElement;
+  rootEl.style.minHeight = '0';
+  rootEl.style.overflow = 'hidden';
+  // 面板槽本身也常带 overflow:auto + scrollbar-gutter，留着会多一根抢滚轮的外层滚动条
+  const hostSlot = rootEl.closest('.panelslot') as HTMLElement | null;
+  if (hostSlot) {
+    hostSlot.style.overflow = 'hidden';
+    hostSlot.style.scrollbarGutter = 'auto';
+  }
+  wrap.style.height = '100%';
+  wrap.style.maxHeight = '100%';
+  wrap.style.overflowY = 'auto';
+  wrap.style.overflowX = 'hidden';
+  wrap.style.overscrollBehavior = 'contain';
+  wrap.style.scrollbarGutter = 'stable';
+  wrap.style.paddingRight = '4px';
   ctx.root.append(wrap);
 
   const hero = el('div', 'ms-hero');
