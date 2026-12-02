@@ -297,9 +297,15 @@ function mountRules(ctx) {
   fitHeight();
   setTimeout(fitHeight, 60);
   setTimeout(fitHeight, 500);
+  wrap.tabIndex = 0;
+  wrap.style.outline = "none";
   wrap.addEventListener("wheel", (e) => {
+    const dy = e.deltaY;
+    if (!dy) return;
+    wrap.scrollTop += dy;
+    e.preventDefault();
     e.stopPropagation();
-  }, { passive: true });
+  }, { passive: false });
   ctx.root.append(wrap);
   const hero = el("div", "ms-hero");
   const listBox = el("div", "ms-list");

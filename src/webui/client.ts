@@ -391,8 +391,16 @@ function mountRules(ctx: WebUiPanelContext): void {
   fitHeight();
   setTimeout(fitHeight, 60);
   setTimeout(fitHeight, 500);
-  // 阻止宿主的全局 wheel 拦截；不 preventDefault，滚动仍然交给面板自己
-  wrap.addEventListener('wheel', (e) => { e.stopPropagation(); }, { passive: true });
+  // 手动接管滚轮：不依赖宿主的默认滚动链，桌面端也能稳定滚
+  wrap.tabIndex = 0;
+  wrap.style.outline = 'none';
+  wrap.addEventListener('wheel', (e) => {
+    const dy = (e as WheelEvent).deltaY;
+    if (!dy) return;
+    wrap.scrollTop += dy;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false });
   ctx.root.append(wrap);
 
   const hero = el('div', 'ms-hero');
