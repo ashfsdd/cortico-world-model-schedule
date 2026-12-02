@@ -287,6 +287,19 @@ function mountRules(ctx) {
   wrap.style.overscrollBehavior = "contain";
   wrap.style.scrollbarGutter = "stable";
   wrap.style.paddingRight = "4px";
+  const fitHeight = () => {
+    const rect = rootEl.getBoundingClientRect();
+    const viewport = Math.max(260, window.innerHeight - Math.max(0, rect.top) - 18);
+    const rootH = rootEl.clientHeight > 120 ? rootEl.clientHeight : viewport;
+    wrap.style.height = `${Math.min(viewport, rootH)}px`;
+    wrap.style.maxHeight = "none";
+  };
+  fitHeight();
+  setTimeout(fitHeight, 60);
+  setTimeout(fitHeight, 500);
+  wrap.addEventListener("wheel", (e) => {
+    e.stopPropagation();
+  }, { passive: true });
   ctx.root.append(wrap);
   const hero = el("div", "ms-hero");
   const listBox = el("div", "ms-list");
@@ -836,7 +849,10 @@ function mountRules(ctx) {
   setTimeout(() => fixScheme(wrap), 50);
   setTimeout(() => fixScheme(wrap), 400);
   if (schemeTimer !== null) clearInterval(schemeTimer);
-  schemeTimer = window.setInterval(() => fixScheme(wrap), 5e3);
+  schemeTimer = window.setInterval(() => {
+    fixScheme(wrap);
+    fitHeight();
+  }, 5e3);
 }
 var bundle = {
   panels: {

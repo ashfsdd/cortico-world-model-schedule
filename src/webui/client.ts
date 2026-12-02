@@ -379,6 +379,20 @@ function mountRules(ctx: WebUiPanelContext): void {
   wrap.style.overscrollBehavior = 'contain';
   wrap.style.scrollbarGutter = 'stable';
   wrap.style.paddingRight = '4px';
+  // 桌面端的面板槽高度有时是 auto，height:100% 会失效；按可见窗口兜底算一个固定高度，
+  // 保证滚动容器一定成立。窗口缩放时同步更新。
+  const fitHeight = (): void => {
+    const rect = rootEl.getBoundingClientRect();
+    const viewport = Math.max(260, window.innerHeight - Math.max(0, rect.top) - 18);
+    const rootH = rootEl.clientHeight > 120 ? rootEl.clientHeight : viewport;
+    wrap.style.height = `${Math.min(viewport, rootH)}px`;
+    wrap.style.maxHeight = 'none';
+  };
+  fitHeight();
+  setTimeout(fitHeight, 60);
+  setTimeout(fitHeight, 500);
+  // 阻止宿主的全局 wheel 拦截；不 preventDefault，滚动仍然交给面板自己
+  wrap.addEventListener('wheel', (e) => { e.stopPropagation(); }, { passive: true });
   ctx.root.append(wrap);
 
   const hero = el('div', 'ms-hero');
@@ -913,7 +927,7 @@ function mountRules(ctx: WebUiPanelContext): void {
   setTimeout(() => fixScheme(wrap), 50);
   setTimeout(() => fixScheme(wrap), 400);
   if (schemeTimer !== null) clearInterval(schemeTimer);
-  schemeTimer = window.setInterval(() => fixScheme(wrap), 5000);
+  schemeTimer = window.setInterval(() => { fixScheme(wrap); fitHeight(); }, 5000);
 }
 
 const bundle: WebUiClientBundle = {
