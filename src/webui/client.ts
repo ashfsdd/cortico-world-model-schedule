@@ -237,14 +237,31 @@ function ensurePop(): HTMLElement {
   popEl = document.createElement('div');
   popEl.className = 'ms-pop';
   popEl.style.cssText =
-    'position:fixed;z-index:10000;display:none;max-height:240px;overflow:auto;padding:4px 0;' +
+    'position:fixed;z-index:10000;display:none;max-height:240px;overflow:auto;overscroll-behavior:contain;padding:4px 0;' +
     'border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.4);';
   document.body.append(popEl);
   if (!popBound) {
     popBound = true;
-    document.addEventListener('click', closePop);
-    window.addEventListener('scroll', closePop, true);
+    // 点选项内部不关闭；滚动条拖动/滚动列表也不关闭
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (popEl && t instanceof Node && popEl.contains(t)) return;
+      closePop();
+    });
+    window.addEventListener('scroll', (e) => {
+      const t = e.target;
+      if (popEl && t instanceof Node && popEl.contains(t)) return;
+      closePop();
+    }, true);
     window.addEventListener('resize', closePop);
+    // 下拉列表在 Coo 桌面端也会被宿主外层滚动抢走滚轮；这里手动接管
+    popEl.addEventListener('wheel', (e) => {
+      const dy = (e as WheelEvent).deltaY;
+      if (!dy) return;
+      popEl!.scrollTop += dy;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { passive: false });
   }
   return popEl;
 }
