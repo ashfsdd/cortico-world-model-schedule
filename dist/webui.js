@@ -285,8 +285,8 @@ function mountRules(ctx) {
   wrap.style.overflowY = "auto";
   wrap.style.overflowX = "hidden";
   wrap.style.overscrollBehavior = "contain";
-  wrap.style.scrollbarGutter = "stable";
-  wrap.style.paddingRight = "4px";
+  wrap.style.scrollbarGutter = "auto";
+  wrap.style.paddingRight = "0";
   const fitHeight = () => {
     const rect = rootEl.getBoundingClientRect();
     const viewport = Math.max(260, window.innerHeight - Math.max(0, rect.top) - 18);

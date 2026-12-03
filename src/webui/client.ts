@@ -377,8 +377,9 @@ function mountRules(ctx: WebUiPanelContext): void {
   wrap.style.overflowY = 'auto';
   wrap.style.overflowX = 'hidden';
   wrap.style.overscrollBehavior = 'contain';
-  wrap.style.scrollbarGutter = 'stable';
-  wrap.style.paddingRight = '4px';
+  // 不要给滚动容器加右内边距或 stable gutter：原生滚动条会被推离边缘，鼠标拖动命中率变差
+  wrap.style.scrollbarGutter = 'auto';
+  wrap.style.paddingRight = '0';
   // 桌面端的面板槽高度有时是 auto，height:100% 会失效；按可见窗口兜底算一个固定高度，
   // 保证滚动容器一定成立。窗口缩放时同步更新。
   const fitHeight = (): void => {
