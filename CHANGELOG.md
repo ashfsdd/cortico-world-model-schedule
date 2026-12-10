@@ -2,6 +2,12 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.26] - 2026-12-11
+
+### 文档
+- 新增 3 张市场截图（`cortico.screenshots`）：任务与记录页、配置页、16:9 功能介绍图。此前只声明了 `cortico.icon`，扩展市场详情页因此没有「图片」区块；现在按索引仓规则补上包内相对路径，由官方 Action 取图。
+- 截图内示例供应商统一为 `provider-a` / `provider-b`，语音插件示例统一为 `voice-pack`，不含真实供应商名与本机配置。
+
 ## [0.3.25] - 2026-12-10
 
 ### 文档

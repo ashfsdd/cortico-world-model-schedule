@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-model-schedule",
-  "version": "0.3.25",
+  "version": "0.3.26",
   "description": "定时管家会在你设定的时间自动切模型、调上下文窗口、开关插件、启停应用；插件有新版本时自动升级并重启，零 token，只走本机接口，时间表存在本地。觉得有用，欢迎在 GitHub 点个 ⭐ Star。",
   "type": "module",
   "main": "./src/index.ts",
@@ -28,6 +28,11 @@
     "displayName": "定时管家",
     "webUiClient": "dist/webui.js",
     "icon": "assets/icon.png",
+    "screenshots": [
+      "assets/screenshots/01-tasks.png",
+      "assets/screenshots/02-config.png",
+      "assets/screenshots/03-overview.webp"
+    ],
     "tags": [
       "apps",
       "diagnostics"
