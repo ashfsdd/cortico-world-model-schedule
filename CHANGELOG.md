@@ -2,6 +2,16 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.3.25] - 2026-12-10
+
+### 文档
+- 新增 16:9 介绍图 `assets/intro-16x9.png`；README 头图由图标换为介绍图。
+- README 增加 Star / 点赞引导与 ISS、PR 入口；测试用例数修正为 46。
+- 包描述重写：突出「到点自动切模型 / 开关插件 / 自动升级」，并补一句 Star 引导。
+
+### 修复
+- 本地补丁脚本改用本机 Python 绝对路径（可用 `COOPANION_PYTHON` 覆盖），修复 Coo 进程 PATH 中缺少 `python` 时升级后补丁执行失败。
+
 ## [0.3.24] - 2026-12-04
 
 ### 修复

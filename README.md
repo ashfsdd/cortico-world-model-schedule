@@ -2,9 +2,11 @@
 
 > 把「到点该做什么」交给时间表。切模型、调窗口、开语音、关插件、启停应用——到点自动做，零 token。
 
-![定时管家图标](assets/icon.png)
+<a href="https://github.com/ashfsdd/cortico-world-model-schedule"><img src="https://raw.githubusercontent.com/ashfsdd/cortico-world-model-schedule/master/assets/intro-16x9.png" alt="定时管家 · 介绍图" width="100%"></a>
 
 **Cortico World 扩展** · 适配 Coopanion / Coo · 本地执行 · 不联网 · 不注入提示词
+
+> ⭐ **如果它帮你省下几次手动改配置的工夫，点个 Star 支持一下** —— 这是我继续维护它的动力。
 
 ---
 
@@ -27,7 +29,8 @@
 | :-- | :-- |
 | **切模型** | 到点切换 provider，配合不同时段用不同模型 |
 | **调窗口** | 按 provider 设置上下文窗口，避免手动改配置 |
-| **开/关插件** | 真正加载/卸载 World，语音包这类吃内存的到点释放 |
+| **开关插件** | 到点真正加载 / 释放 World，不是只翻一个配置开关 |
+| **省内存** | 语音包这类重插件常驻时很吃内存，按需开关后约 5GB 可还给系统 |
 | **改群消息模式** | `hybrid` / `passive` / `active` 按时间切换 |
 | **启停应用** | 启动 exe、关闭进程，支持 `appsfolder:` 应用商店应用 |
 | **开机对齐** | Coo 启动时把最近 24 小时的状态合成一份，只应用最终状态 |
@@ -87,7 +90,7 @@ Coo 安装目录\data\extensions\node_modules\cortico-world-model-schedule\
 ]
 ```
 
-`worlds` 会真正加载/卸载插件；`set` 只改配置，不释放内存。语音包这类吃内存的，用 `worlds`。
+`worlds` 会真正加载 / 释放插件；`set` 只改配置，不释放内存。语音包这类吃内存的，用 `worlds`。
 
 ---
 
@@ -177,7 +180,7 @@ Coo 启动时，插件会把最近 24 小时的状态任务**合成一份当前�
 
 ```bash
 npm install
-npm test                  # 40 个用例
+npm test                  # 46 个用例
 npm run typecheck
 npm run build:webui       # src/webui/client.ts → dist/webui.js
 npm run prepublish-check  # 脱敏 / 包信息 / README / 版本号
@@ -185,6 +188,16 @@ npm pack --dry-run
 ```
 
 `npm publish` 时 `prepublishOnly` 会自动跑「自检 + 类型 + 测试」，任一不过就中止。
+
+---
+
+## 支持这个项目
+
+它是免费的，也没有付费档。如果「定时管家」确实帮你省了事：
+
+- 在仓库右上角点个 ⭐ **Star**，顺便 👍 点个赞 —— 对我来说是最实在的鼓励；
+- 用着不顺、缺动作、文档看不懂，欢迎提 [ISS](https://github.com/ashfsdd/cortico-world-model-schedule/issues/new)；
+- 想一起做，直接开 [PR](https://github.com/ashfsdd/cortico-world-model-schedule/pulls)，小改动我也会认真看。
 
 ---
 

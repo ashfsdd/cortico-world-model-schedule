@@ -95,6 +95,23 @@ function coopDataRoot(): string {
   return process.env.COOPANION_DATA || join(homedir(), 'Coopanion', 'data');
 }
 
+
+// 2026-12-09：Coo 进程的 PATH 里未必有 python，导致升级后自动补丁失败。
+// 先找本机常见的绝对路径，都没有再退回 PATH 里的 python。
+function pythonBin(): string {
+  const forced = process.env.COOPANION_PYTHON;
+  if (forced) return forced;
+  // 按当前用户的家目录推导，不写死任何用户名，换台机器也能用
+  const home = homedir();
+  for (const p of [
+    join(home, '.workbuddy', 'binaries', 'python', 'envs', 'default', 'Scripts', 'python.exe'),
+    join(home, 'AppData', 'Local', 'Programs', 'Python', 'Python312', 'python.exe'),
+  ]) {
+    try { if (existsSync(p)) return p; } catch { /* ignore */ }
+  }
+  return 'python';
+}
+
 function patchDir(): string {
   return join(coopDataRoot(), 'home', 'companion', 'worlds', 'model-schedule', 'patches');
 }
@@ -1288,7 +1305,7 @@ export class ModelScheduleWorld {
   private async runGsvPatchScript(): Promise<string> {
     const script = join(patchDir(), 'patch_gsv_buffer.py');
     if (!existsSync(script)) return `未找到 ${script}`;
-    const py = process.env.COOPANION_PYTHON || 'python';
+    const py = pythonBin();
     return await new Promise((resolve) => {
       execFile(py, [script], { timeout: 60_000, windowsHide: true }, (err, stdout, stderr) => {
         const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
@@ -1300,7 +1317,7 @@ export class ModelScheduleWorld {
   private async runPatchScript(): Promise<string> {
     const script = join(patchDir(), 'reapply_plugin_patches.py');
     if (!existsSync(script)) return `未找到 ${script}`;
-    const py = process.env.COOPANION_PYTHON || 'python';
+    const py = pythonBin();
     return await new Promise((resolve) => {
       execFile(py, [script], { timeout: 180_000, windowsHide: true }, (err, stdout, stderr) => {
         const tail = String(stdout || stderr || '').trim().split('\n').filter(Boolean).slice(-2).join(' / ');
