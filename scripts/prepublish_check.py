@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -198,9 +199,46 @@ def check_version_consistency():
         notes.append('版本号一致：%s' % ver)
 
 
+def scan_privacy_ad():
+    """2026-12-11 加：隐私/广告硬闸门。之前只查文本，漏掉了界面截图。"""
+    guard = os.path.join(os.path.expanduser('~'), '.workbuddy', 'knowledge', 'tools', 'privacy_ad_guard.py')
+    if not os.path.isfile(guard):
+        if os.environ.get('CI'):
+            notes.append('隐私/广告闸门脚本缺失（CI 无本机私有工具）：跳过；本机发布前仍会强制跑')
+            return
+        problems.append('隐私/广告闸门脚本缺失：%s' % guard)
+        return
+    targets = []
+    for d in ('src', 'dist', 'assets'):
+        p = os.path.join(ROOT, d)
+        if os.path.isdir(p):
+            targets.append(p)
+    for f in ('README.md', 'CHANGELOG.md', 'package.json'):
+        p = os.path.join(ROOT, f)
+        if os.path.isfile(p):
+            targets.append(p)
+    try:
+        r = subprocess.run([sys.executable, guard, '--path'] + targets,
+                           capture_output=True, text=True, timeout=120)
+    except Exception as e:
+        problems.append('隐私/广告闸门跑不起来：%s' % e)
+        return
+    if r.returncode == 2:
+        lines = [x for x in r.stdout.splitlines() if x.startswith('[BLOCK]')]
+        problems.append('隐私/广告闸门拦截（%d 项）：\n      %s' %
+                        (len(lines), '\n      '.join(lines[:12])))
+    elif r.returncode == 3:
+        notes.append('隐私/广告闸门：0 必删，有待确认项（图可能是设计图，需人眼确认）')
+    elif r.returncode == 0:
+        notes.append('隐私/广告闸门：干净')
+    else:
+        problems.append('隐私/广告闸门异常退出：%s' % r.returncode)
+
+
 def main():
     scan_sensitive()
     scan_banned()
+    scan_privacy_ad()
     check_package()
     check_readme()
     check_stray_files()

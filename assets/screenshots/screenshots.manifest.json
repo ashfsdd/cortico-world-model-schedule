@@ -1,0 +1,10 @@
+{
+  "rule": "screenshots/ 只允许放 design（设计图 / 示意图 / 渲染导出的概览图）。screenshot（运行界面）与 photo 一律不进对外发布物：界面会带出时间表、任务名、供应商名与使用习惯，脱敏也改不掉「这是谁的机器」这层信息。",
+  "files": {
+    "01-overview.webp": {
+      "source": "design",
+      "note": "16:9 功能概览，由 HTML 模板渲染后导出，不含任何运行界面",
+      "reviewed_at": "2026-12-11"
+    }
+  }
+}
