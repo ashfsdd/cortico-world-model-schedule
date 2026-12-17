@@ -9,44 +9,20 @@
 import type { ConfigGroup } from 'cortico/core/types.ts';
 
 /**
- * 默认任务（一天四班，示例）：
- *   02:00 → 群消息切回 hybrid（省 token），换到低峰供应商
- *   08:00 → 换回主力供应商
- *   20:00 → 群消息切 passive（全实时，能主动接话）
- *   22:00 → 再切低峰供应商
+ * 默认任务表：留空。
  *
- * ⚠️ `provider` 必须填你自己环境里的供应商名（`GET /api/providers` 能看到），
- *    示例留空表示「只改窗口、不换供应商」，装完按需补。
+ * 定时管家不预置任何任务——别的 World 的配置（例如 qqbot 的 receiveMode）要不要按时刻切换，
+ * 由使用者自己在面板里添加；这里放示例会替使用者改到别的扩展的配置。
  *
- * ⚠️ 窗口统一写 131072（模型原生上限），不要往下压。
- * 实测：系统提示词 + 100 多个工具 schema + 记忆注入 ≈ 7 万 token，
+ * provider 必须填自己环境里的供应商名（`GET /api/providers` 能看到）。
+ *
+ * ⚠️ 窗口不要往下压：系统提示词 + 100 多个工具 schema + 记忆注入 ≈ 7 万 token，
  * 压到 40000 会让 hardTokens（= 窗口 - maxTokens）= 38464，比实际占用还小，
  * 每轮都触发强制交接（= 失忆）。省 token 要靠缓存和精简工具，不是压窗口。
  *
  * receiveMode 三态容易记反：passive=逐条自动投递（最实时最费）；hybrid=只 @/私聊/戳实时，其余进未读箱；active=全进未读箱（最省）
  */
-export const DEFAULT_RULES = [
-  {
-    at: '02:00',
-    set: { 'worlds.qqbot.receiveMode': 'hybrid' },
-    restart: ['qqbot'],
-  },
-  {
-    at: '08:00',
-    set: { 'worlds.qqbot.receiveMode': 'hybrid' },
-    restart: ['qqbot'],
-  },
-  {
-    at: '20:00',
-    set: { 'worlds.qqbot.receiveMode': 'passive' },
-    restart: ['qqbot'],
-  },
-  {
-    at: '22:00',
-    set: { 'worlds.qqbot.receiveMode': 'passive' },
-    restart: ['qqbot'],
-  },
-];
+export const DEFAULT_RULES: Array<{ at: string; set?: Record<string, unknown>; restart?: string[] }> = [];
 
 export const MODEL_SCHEDULE_DEFAULTS = {
   /** 由装配层显式开启 */

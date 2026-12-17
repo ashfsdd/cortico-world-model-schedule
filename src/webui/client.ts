@@ -661,7 +661,7 @@ function mountRules(ctx: WebUiPanelContext): void {
       const adds = el('div', 'ms-acts');
       adds.append(
         makeSwitch('升级后重启 Coo', r.upgradeRestart, (v) => { r.upgradeRestart = v; markDirty(); renderList(); }, '所有插件装完后统一重启一次，让新版本立即生效'),
-        makeSwitch('升级后通知 COO', r.upgradeNotify, (v) => { r.upgradeNotify = v; markDirty(); renderList(); }, '让 Coo 用气泡告诉主人升了哪些插件'),
+        makeSwitch('升级后通知 COO', r.upgradeNotify, (v) => { r.upgradeNotify = v; markDirty(); renderList(); }, '让 Coo 用气泡播报升了哪些插件'),
       );
       if (r.upgradeNotify) {
         const noteRow = el('div', 'ms-ctl');

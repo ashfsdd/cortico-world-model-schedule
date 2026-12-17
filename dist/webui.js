@@ -571,7 +571,7 @@ function mountRules(ctx) {
           r.upgradeNotify = v;
           markDirty();
           renderList();
-        }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u544A\u8BC9\u4E3B\u4EBA\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6")
+        }, "\u8BA9 Coo \u7528\u6C14\u6CE1\u64AD\u62A5\u5347\u4E86\u54EA\u4E9B\u63D2\u4EF6")
       );
       if (r.upgradeNotify) {
         const noteRow = el("div", "ms-ctl");

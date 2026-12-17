@@ -21,11 +21,8 @@ const clearUpgradeState = (): void => {
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-test('默认规则：至少 4 条，时间格式都合法', () => {
-  assert.ok(DEFAULT_RULES.length >= 4, `规则数 ${DEFAULT_RULES.length}`);
-  for (const r of DEFAULT_RULES) {
-    assert.match(r.at, TIME_RE, `非法时间 ${r.at}`);
-  }
+test('默认规则：默认任务表为空（不预置别人的任务）', () => {
+  assert.equal(DEFAULT_RULES.length, 0, `默认应为空，实际 ${DEFAULT_RULES.length} 条`);
 });
 
 test('默认规则：按时间递增（跨零点不要求）', () => {

@@ -49,7 +49,7 @@ type Rule = {
   upgradeRestart?: boolean;
   /** 不参与自动升级的插件名（有本地补丁/特殊依赖的） */
   upgradeSkip?: string[];
-  /** 升级后推一条事件给 COO，让她用气泡告诉主人升了什么 */
+  /** 升级后推一条事件给 COO，让她用气泡播报升了什么 */
   upgradeNotify?: boolean;
   /** 升级通知详细程度：detailed=列出各插件更新内容；simple=只说升了几个（默认 detailed） */
   upgradeNotifyMode?: 'detailed' | 'simple';
@@ -1244,13 +1244,13 @@ export class ModelScheduleWorld {
     const shortName = (name: string): string => name.replace(/^@[^/]+\//, '').replace(/^cortico-world-/, '');
     const names = done.map((x) => shortName(x.name)).join('、');
     if (mode === 'simple') {
-      return `【定时管家·插件升级】刚统一升级了 ${done.length} 个插件：${names}。${restarted ? 'Coo 已统一重启一次。' : ''}请用一句自然的话告诉主人这次升级了哪些插件，不要逐条念版本号。`;
+      return `【定时管家·插件升级】刚统一升级了 ${done.length} 个插件：${names}。${restarted ? 'Coo 已统一重启一次。' : ''}请用一句自然的话说明这次升级了哪些插件，不要逐条念版本号。`;
     }
     const list = done.slice(0, 6).map((x) => {
       const detail = x.note || '版本更新（说明未提供）';
       return `- ${shortName(x.name)} ${x.from}→${x.to}：${detail}`;
     }).join('\n');
-    return `【定时管家·插件升级】本次统一升级了 ${done.length} 个插件：\n${list}\n${restarted ? '所有插件装完后已统一重启一次，新版本已生效。\n' : ''}请用一段自然的话告诉主人：这次升级了哪些插件、各自更新了什么功能、修复或优化；挑重点，不要逐条念版本号。`;
+    return `【定时管家·插件升级】本次统一升级了 ${done.length} 个插件：\n${list}\n${restarted ? '所有插件装完后已统一重启一次，新版本已生效。\n' : ''}请用一段自然的话说明：这次升级了哪些插件、各自更新了什么功能、修复或优化；挑重点，不要逐条念版本号。`;
   }
 
   private pendingNoticePath(): string {
